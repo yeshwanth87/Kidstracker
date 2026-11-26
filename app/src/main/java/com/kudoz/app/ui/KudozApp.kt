@@ -1,0 +1,640 @@
+package com.kudoz.app.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Face
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kudoz.app.data.export.DataExporter
+import com.kudoz.app.data.model.BehaviorEntry
+import com.kudoz.app.data.model.KidProfile
+import com.kudoz.app.ui.components.AddEntrySheet
+import com.kudoz.app.ui.components.ConfirmDeleteDialog
+import com.kudoz.app.ui.components.LinkEmailAccountDialog
+import com.kudoz.app.ui.components.ParentPinUnlockDialog
+import com.kudoz.app.ui.components.PresetManagerDialog
+import com.kudoz.app.ui.components.ProfileEditorDialog
+import com.kudoz.app.ui.components.SetupParentPinDialog
+import com.kudoz.app.ui.screens.HomeScreen
+import com.kudoz.app.ui.screens.MonthlyReportScreen
+import com.kudoz.app.ui.screens.ProfilesScreen
+import com.kudoz.app.ui.theme.GoodGreen
+import com.kudoz.app.ui.theme.GoodGreenSurface
+import com.kudoz.app.ui.viewmodel.KudozViewModel
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+
+private enum class KudozTab(val label: String, val icon: ImageVector) {
+    HOME("Home", Icons.Default.Home),
+    MONTHLY("Mission", Icons.Default.EmojiEvents),
+    PROFILES("Profiles", Icons.Default.Face)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun KudozApp(viewModel: KudozViewModel) {
+    val context = LocalContext.current
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+
+    var currentTab by remember { mutableStateOf(KudozTab.HOME) }
+
+    // Dialog / BottomSheet states
+    var showProfileDialog by remember { mutableStateOf(false) }
+    var editingProfile by remember { mutableStateOf<KidProfile?>(null) }
+    var deletingProfile by remember { mutableStateOf<KidProfile?>(null) }
+
+    var showEntrySheet by remember { mutableStateOf(false) }
+    var entryInitialPositive by remember { mutableStateOf(true) }
+    var editingEntry by remember { mutableStateOf<BehaviorEntry?>(null) }
+    var deletingEntry by remember { mutableStateOf<BehaviorEntry?>(null) }
+
+    var showPresetManager by remember { mutableStateOf(false) }
+
+    // Parent PIN dialog states
+    var showSetupPinDialog by remember { mutableStateOf(false) }
+    var pendingParentAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var showUnlockDialog by remember { mutableStateOf(false) }
+
+    // Cloud Account dialog states
+    var showLinkEmailDialog by remember { mutableStateOf(false) }
+    var authBusy by remember { mutableStateOf(false) }
+    var authError by remember { mutableStateOf<String?>(null) }
+    var authInfo by remember { mutableStateOf<String?>(null) }
+    var showDeleteAccountConfirm by remember { mutableStateOf(false) }
+
+    // File picker for restoring JSON backup
+    val importJsonLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    ?: error("Could not read selected file.")
+            }.onSuccess { content ->
+                viewModel.importBackupJson(content) { result ->
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar(
+                            result.getOrElse { "Restore failed: ${it.localizedMessage ?: "Invalid backup file"}" }
+                        )
+                    }
+                }
+            }.onFailure { err ->
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar("Could not open file: ${err.localizedMessage ?: "Unknown error"}")
+                }
+            }
+        }
+    }
+
+    fun requireParentAccess(action: () -> Unit) {
+        if (!uiState.isParentPinEnabled || uiState.isParentUnlocked) {
+            action()
+        } else {
+            pendingParentAction = action
+            showUnlockDialog = true
+        }
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            CenterAlignedTopAppBar(
+                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                ),
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(text = "🌟", fontSize = 20.sp)
+                        Text(
+                            text = "Kudoz",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                },
+                actions = {
+                    if (uiState.isParentPinEnabled) {
+                        val unlocked = uiState.isParentUnlocked
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (unlocked) GoodGreenSurface else MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier
+                                .padding(end = 12.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    if (unlocked) {
+                                        viewModel.lockParentMode()
+                                        coroutineScope.launch {
+                                            snackbarHostState.showSnackbar("Kid View locked 🔒")
+                                        }
+                                    } else {
+                                        pendingParentAction = {
+                                            coroutineScope.launch {
+                                                snackbarHostState.showSnackbar("Parent Mode unlocked 🔓")
+                                            }
+                                        }
+                                        showUnlockDialog = true
+                                    }
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (unlocked) Icons.Default.LockOpen else Icons.Default.Lock,
+                                    contentDescription = if (unlocked) "Lock Kid View" else "Unlock Parent Mode",
+                                    tint = if (unlocked) GoodGreen else MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = if (unlocked) "Parent" else "Kid View",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (unlocked) GoodGreen else MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+            )
+        },
+        bottomBar = {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                KudozTab.entries.forEach { tab ->
+                    NavigationBarItem(
+                        selected = currentTab == tab,
+                        onClick = { currentTab = tab },
+                        icon = {
+                            Icon(imageVector = tab.icon, contentDescription = tab.label)
+                        },
+                        label = { Text(tab.label) }
+                    )
+                }
+            }
+        }
+    ) { innerPadding ->
+        when (currentTab) {
+            KudozTab.HOME -> {
+                HomeScreen(
+                    uiState = uiState,
+                    onSelectProfile = viewModel::selectProfile,
+                    onAddProfileClick = {
+                        requireParentAccess {
+                            editingProfile = null
+                            showProfileDialog = true
+                        }
+                    },
+                    onLogBehaviorClick = { isPositive ->
+                        requireParentAccess {
+                            editingEntry = null
+                            entryInitialPositive = isPositive
+                            showEntrySheet = true
+                        }
+                    },
+                    onFilterChange = viewModel::setHomeFilter,
+                    onEditEntry = { entry ->
+                        requireParentAccess {
+                            editingEntry = entry
+                            entryInitialPositive = entry.isPositive
+                            showEntrySheet = true
+                        }
+                    },
+                    onDeleteEntry = { entry ->
+                        requireParentAccess {
+                            deletingEntry = entry
+                        }
+                    },
+                    modifier = Modifier.padding(innerPadding)
+                )
+            }
+
+            KudozTab.MONTHLY -> {
+                MonthlyReportScreen(
+                    uiState = uiState,
+                    onSelectProfile = viewModel::selectProfile,
+                    onPreviousMonth = viewModel::previousReportMonth,
+                    onNextMonth = viewModel::nextReportMonth,
+                    onEditEntry = { entry ->
+                        requireParentAccess {
+                            editingEntry = entry
+                            entryInitialPositive = entry.isPositive
+                            showEntrySheet = true
+                        }
+                    },
+                    onDeleteEntry = { entry ->
+                        requireParentAccess {
+                            deletingEntry = entry
+                        }
+                    },
+                    modifier = Modifier.padding(innerPadding)
+                )
+            }
+
+            KudozTab.PROFILES -> {
+                ProfilesScreen(
+                    uiState = uiState,
+                    onAddProfileClick = {
+                        requireParentAccess {
+                            editingProfile = null
+                            showProfileDialog = true
+                        }
+                    },
+                    onEditProfile = { profile ->
+                        requireParentAccess {
+                            editingProfile = profile
+                            showProfileDialog = true
+                        }
+                    },
+                    onDeleteProfile = { profile ->
+                        requireParentAccess {
+                            deletingProfile = profile
+                        }
+                    },
+                    onManagePresetsClick = {
+                        requireParentAccess {
+                            showPresetManager = true
+                        }
+                    },
+                    onSetupOrChangePinClick = {
+                        requireParentAccess {
+                            showSetupPinDialog = true
+                        }
+                    },
+                    onDisablePinClick = {
+                        requireParentAccess {
+                            viewModel.disableParentPin()
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar("Parent PIN lock disabled")
+                            }
+                        }
+                    },
+                    onToggleLockNowClick = {
+                        if (uiState.isParentUnlocked) {
+                            viewModel.lockParentMode()
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar("Kid View locked 🔒")
+                            }
+                        } else {
+                            pendingParentAction = {
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar("Parent Mode unlocked 🔓")
+                                }
+                            }
+                            showUnlockDialog = true
+                        }
+                    },
+                    onLinkEmailClick = {
+                        requireParentAccess {
+                            authError = null
+                            authInfo = null
+                            showLinkEmailDialog = true
+                        }
+                    },
+                    onSyncNowClick = {
+                        requireParentAccess {
+                            viewModel.pushToCloudNow { res ->
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        res.getOrElse { "Sync error: ${it.localizedMessage ?: "Check connection"}" }
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    onPullCloudClick = {
+                        requireParentAccess {
+                            viewModel.pullFromCloudNow { res ->
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        res.getOrElse { "Pull error: ${it.localizedMessage ?: "Check connection"}" }
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    onSignOutClick = {
+                        requireParentAccess {
+                            viewModel.signOutCloud()
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar("Signed out. Local data remains safely on this phone.")
+                            }
+                        }
+                    },
+                    onDeleteAccountClick = {
+                        requireParentAccess {
+                            showDeleteAccountConfirm = true
+                        }
+                    },
+                    onExportCsvClick = {
+                        requireParentAccess {
+                            coroutineScope.launch {
+                                val csv = viewModel.buildCsvExport()
+                                val dateTag = LocalDate.now().toString()
+                                DataExporter.shareExportFile(
+                                    context = context,
+                                    fileName = "kudoz-export-$dateTag.csv",
+                                    mimeType = "text/csv",
+                                    content = csv,
+                                    subject = "Kudoz Behavior Export ($dateTag)",
+                                    recipientEmail = uiState.cloudAccount.email
+                                )
+                            }
+                        }
+                    },
+                    onExportJsonClick = {
+                        requireParentAccess {
+                            coroutineScope.launch {
+                                val json = viewModel.buildJsonBackup()
+                                val dateTag = LocalDate.now().toString()
+                                DataExporter.shareExportFile(
+                                    context = context,
+                                    fileName = "kudoz-backup-$dateTag.json",
+                                    mimeType = "application/json",
+                                    content = json,
+                                    subject = "Kudoz Full Backup ($dateTag)",
+                                    recipientEmail = uiState.cloudAccount.email
+                                )
+                            }
+                        }
+                    },
+                    onImportJsonClick = {
+                        requireParentAccess {
+                            importJsonLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                        }
+                    },
+                    modifier = Modifier.padding(innerPadding)
+                )
+            }
+        }
+    }
+
+    // Create / Edit Profile Dialog
+    if (showProfileDialog) {
+        ProfileEditorDialog(
+            initialProfile = editingProfile,
+            onDismiss = {
+                showProfileDialog = false
+                editingProfile = null
+            },
+            onSave = { name, avatar, colorHex, goal, reward ->
+                val existing = editingProfile
+                if (existing != null) {
+                    viewModel.updateProfile(
+                        existing.copy(
+                            name = name,
+                            avatarEmoji = avatar,
+                            accentColorHex = colorHex,
+                            monthlyGoal = goal,
+                            rewardTitle = reward
+                        )
+                    )
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar("Updated $name's profile")
+                    }
+                } else {
+                    viewModel.addProfile(name, avatar, colorHex, goal, reward)
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar("Added profile for $name")
+                    }
+                }
+                showProfileDialog = false
+                editingProfile = null
+            }
+        )
+    }
+
+    // Confirm Delete Profile Dialog
+    deletingProfile?.let { profile ->
+        ConfirmDeleteDialog(
+            title = "Delete ${profile.name}?",
+            message = "This will permanently delete ${profile.name}'s profile and all of their recorded points and monthly history.",
+            onDismiss = { deletingProfile = null },
+            onConfirm = {
+                viewModel.deleteProfile(profile)
+                deletingProfile = null
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar("Deleted ${profile.name}'s profile")
+                }
+            }
+        )
+    }
+
+    // Add / Edit Entry BottomSheet
+    if (showEntrySheet && uiState.selectedProfile != null) {
+        val childName = uiState.selectedProfile?.name.orEmpty()
+        AddEntrySheet(
+            childName = childName,
+            initialIsPositive = entryInitialPositive,
+            presets = uiState.presets,
+            editingEntry = editingEntry,
+            onDismiss = {
+                showEntrySheet = false
+                editingEntry = null
+            },
+            onSave = { title, signedPoints, notes, timestamp ->
+                val existing = editingEntry
+                if (existing != null) {
+                    viewModel.updateEntry(
+                        existing.copy(
+                            title = title,
+                            points = signedPoints,
+                            notes = notes,
+                            timestamp = timestamp
+                        )
+                    )
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar("Entry updated")
+                    }
+                } else {
+                    viewModel.addEntry(title, signedPoints, notes, timestamp)
+                    val feedback = if (signedPoints >= 0) {
+                        "Awarded $title (+$signedPoints ⭐)"
+                    } else {
+                        "Logged Zap: $title ($signedPoints ⚡)"
+                    }
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar(feedback)
+                    }
+                }
+                showEntrySheet = false
+                editingEntry = null
+            }
+        )
+    }
+
+    // Confirm Delete Entry Dialog
+    deletingEntry?.let { entry ->
+        val amountLabel = if (entry.points >= 0) "+${entry.points} ⭐" else "${entry.points} ⚡"
+        ConfirmDeleteDialog(
+            title = "Delete Entry?",
+            message = "Remove \"${entry.title}\" ($amountLabel)?",
+            onDismiss = { deletingEntry = null },
+            onConfirm = {
+                viewModel.deleteEntry(entry)
+                deletingEntry = null
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar("Entry removed")
+                }
+            }
+        )
+    }
+
+    // Manage Presets Dialog
+    if (showPresetManager) {
+        PresetManagerDialog(
+            presets = uiState.presets,
+            onDismiss = { showPresetManager = false },
+            onAddPreset = viewModel::addPreset,
+            onDeletePreset = viewModel::deletePreset
+        )
+    }
+
+    // Setup / Change Parent PIN Dialog
+    if (showSetupPinDialog) {
+        SetupParentPinDialog(
+            isChangingExisting = uiState.isParentPinEnabled,
+            onDismiss = { showSetupPinDialog = false },
+            onPinCreated = { newPin ->
+                viewModel.setParentPin(newPin)
+                showSetupPinDialog = false
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar("Parent PIN saved! Tap Parent in the top bar to lock Kid View.")
+                }
+            }
+        )
+    }
+
+    // Verify / Unlock Parent PIN Dialog
+    if (showUnlockDialog) {
+        ParentPinUnlockDialog(
+            onDismiss = {
+                showUnlockDialog = false
+                pendingParentAction = null
+            },
+            onVerifyPin = viewModel::verifyAndUnlockParent,
+            onUnlocked = {
+                showUnlockDialog = false
+                val action = pendingParentAction
+                pendingParentAction = null
+                action?.invoke()
+            }
+        )
+    }
+
+    // Link Parent Email / Sign In Dialog
+    if (showLinkEmailDialog) {
+        LinkEmailAccountDialog(
+            isBusy = authBusy,
+            errorMessage = authError,
+            infoMessage = authInfo,
+            onDismiss = { showLinkEmailDialog = false },
+            onCreateAccount = { email, password ->
+                authBusy = true
+                authError = null
+                authInfo = null
+                viewModel.signUpAndSync(email, password) { result ->
+                    authBusy = false
+                    result.onSuccess { msg ->
+                        showLinkEmailDialog = false
+                        coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
+                    }.onFailure { err ->
+                        authError = err.localizedMessage ?: "Could not create account."
+                    }
+                }
+            },
+            onSignIn = { email, password ->
+                authBusy = true
+                authError = null
+                authInfo = null
+                viewModel.signInAndSync(email, password) { result ->
+                    authBusy = false
+                    result.onSuccess { msg ->
+                        showLinkEmailDialog = false
+                        coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
+                    }.onFailure { err ->
+                        authError = err.localizedMessage ?: "Sign-in failed. Check email and password."
+                    }
+                }
+            },
+            onForgotPassword = { email ->
+                authBusy = true
+                authError = null
+                authInfo = null
+                viewModel.sendPasswordReset(email) { result ->
+                    authBusy = false
+                    result.onSuccess {
+                        authInfo = "Password reset email sent to $email."
+                    }.onFailure { err ->
+                        authError = err.localizedMessage ?: "Could not send reset email."
+                    }
+                }
+            }
+        )
+    }
+
+    // Confirm Delete Cloud Account Dialog (Google Play Account Deletion compliance)
+    if (showDeleteAccountConfirm) {
+        ConfirmDeleteDialog(
+            title = "Delete Cloud Account?",
+            message = "This permanently deletes your Kudoz cloud account and all synced cloud data. Local data on this device will stay until you clear app storage or uninstall.",
+            onDismiss = { showDeleteAccountConfirm = false },
+            onConfirm = {
+                showDeleteAccountConfirm = false
+                viewModel.deleteCloudAccount { result ->
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar(
+                            result.getOrElse {
+                                "Could not delete account: ${it.localizedMessage ?: "Please sign in again and retry."}"
+                            }
+                        )
+                    }
+                }
+            }
+        )
+    }
+}

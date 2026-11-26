@@ -1,0 +1,267 @@
+package com.kudoz.app.data.cloud
+
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.firestore
+import com.kudoz.app.data.export.KudozBackupData
+import com.kudoz.app.data.model.BehaviorEntry
+import com.kudoz.app.data.model.BehaviorPreset
+import com.kudoz.app.data.model.KidProfile
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.tasks.await
+
+data class CloudAccountState(
+    val isSignedIn: Boolean = false,
+    val uid: String? = null,
+    val email: String? = null,
+    val isSyncing: Boolean = false,
+    val lastSyncMillis: Long? = null
+)
+
+class CloudSyncManager {
+
+    private val auth: FirebaseAuth by lazy { Firebase.auth }
+    private val db: FirebaseFirestore by lazy { Firebase.firestore }
+
+    private val _accountState = MutableStateFlow(readAuthState())
+    val accountState: StateFlow<CloudAccountState> = _accountState.asStateFlow()
+
+    init {
+        auth.addAuthStateListener { firebaseAuth ->
+            val user = firebaseAuth.currentUser
+            _accountState.value = _accountState.value.copy(
+                isSignedIn = user != null,
+                uid = user?.uid,
+                email = user?.email
+            )
+        }
+    }
+
+    private fun readAuthState(): CloudAccountState {
+        val user = runCatching { auth.currentUser }.getOrNull()
+        return CloudAccountState(
+            isSignedIn = user != null,
+            uid = user?.uid,
+            email = user?.email
+        )
+    }
+
+    suspend fun signUp(email: String, password: String): Result<String> = runCatching {
+        val result = auth.createUserWithEmailAndPassword(email.trim(), password).await()
+        val user = result.user ?: error("Account creation failed.")
+        user.uid
+    }
+
+    suspend fun signIn(email: String, password: String): Result<String> = runCatching {
+        val result = auth.signInWithEmailAndPassword(email.trim(), password).await()
+        val user = result.user ?: error("Sign-in failed.")
+        user.uid
+    }
+
+    suspend fun sendPasswordReset(email: String): Result<Unit> = runCatching {
+        auth.sendPasswordResetEmail(email.trim()).await()
+        Unit
+    }
+
+    fun signOut() {
+        auth.signOut()
+        _accountState.value = CloudAccountState()
+    }
+
+    suspend fun pushBackupToCloud(backup: KudozBackupData): Result<Unit> = runCatching {
+        val user = auth.currentUser ?: error("Not signed in.")
+        val userDoc = db.collection("users").document(user.uid)
+
+        _accountState.value = _accountState.value.copy(isSyncing = true)
+        try {
+            // Update user root document
+            userDoc.set(
+                mapOf(
+                    "email" to (user.email ?: "").take(254),
+                    "updatedAt" to System.currentTimeMillis()
+                )
+            ).await()
+
+            // Sync each subcollection cleanly (upsert current items + remove deleted items)
+            syncSubcollection(
+                parentDoc = userDoc,
+                subcollectionName = "profiles",
+                desiredDocs = backup.profiles.associate { p ->
+                    p.id.toString() to mapOf(
+                        "id" to p.id,
+                        "name" to p.name.trim().take(80).ifEmpty { "Child" },
+                        "avatarEmoji" to p.avatarEmoji.take(16).ifEmpty { "🦁" },
+                        "accentColorHex" to p.accentColorHex,
+                        "monthlyGoal" to p.monthlyGoal.coerceIn(10, 100_000),
+                        "rewardTitle" to p.rewardTitle.trim().take(120),
+                        "createdAt" to p.createdAt.coerceAtLeast(0L)
+                    )
+                }
+            )
+
+            syncSubcollection(
+                parentDoc = userDoc,
+                subcollectionName = "entries",
+                desiredDocs = backup.entries
+                    .filter { it.points != 0 }
+                    .associate { e ->
+                        e.id.toString() to mapOf(
+                            "id" to e.id,
+                            "profileId" to e.profileId,
+                            "title" to e.title.trim().take(120).ifEmpty { "Entry" },
+                            "points" to e.points.coerceIn(-1000, 1000),
+                            "notes" to e.notes.trim().take(1000),
+                            "timestamp" to e.timestamp.coerceAtLeast(0L)
+                        )
+                    }
+            )
+
+            syncSubcollection(
+                parentDoc = userDoc,
+                subcollectionName = "presets",
+                desiredDocs = backup.presets
+                    .filter { it.defaultPoints != 0 }
+                    .associate { pr ->
+                        pr.id.toString() to mapOf(
+                            "id" to pr.id,
+                            "title" to pr.title.trim().take(120).ifEmpty { "Habit" },
+                            "defaultPoints" to pr.defaultPoints.coerceIn(-1000, 1000),
+                            "emoji" to pr.emoji.take(16).ifEmpty { "⭐" }
+                        )
+                    }
+            )
+
+            _accountState.value = _accountState.value.copy(
+                isSyncing = false,
+                lastSyncMillis = System.currentTimeMillis()
+            )
+        } catch (t: Throwable) {
+            _accountState.value = _accountState.value.copy(isSyncing = false)
+            throw t
+        }
+    }
+
+    suspend fun pullBackupFromCloud(): Result<KudozBackupData> = runCatching {
+        val user = auth.currentUser ?: error("Not signed in.")
+        val userDoc = db.collection("users").document(user.uid)
+
+        _accountState.value = _accountState.value.copy(isSyncing = true)
+        try {
+            val profilesSnap = userDoc.collection("profiles").get().await()
+            val profiles = profilesSnap.documents.mapNotNull { doc ->
+                val id = doc.getLong("id") ?: return@mapNotNull null
+                val name = doc.getString("name") ?: return@mapNotNull null
+                KidProfile(
+                    id = id,
+                    name = name,
+                    avatarEmoji = doc.getString("avatarEmoji") ?: "🦁",
+                    accentColorHex = doc.getLong("accentColorHex") ?: 0xFF4F46E5L,
+                    monthlyGoal = (doc.getLong("monthlyGoal") ?: 100L).toInt(),
+                    rewardTitle = doc.getString("rewardTitle") ?: "",
+                    createdAt = doc.getLong("createdAt") ?: System.currentTimeMillis()
+                )
+            }
+
+            val entriesSnap = userDoc.collection("entries").get().await()
+            val entries = entriesSnap.documents.mapNotNull { doc ->
+                val id = doc.getLong("id") ?: return@mapNotNull null
+                val profileId = doc.getLong("profileId") ?: return@mapNotNull null
+                val title = doc.getString("title") ?: return@mapNotNull null
+                val points = (doc.getLong("points") ?: return@mapNotNull null).toInt()
+                BehaviorEntry(
+                    id = id,
+                    profileId = profileId,
+                    title = title,
+                    points = points,
+                    notes = doc.getString("notes") ?: "",
+                    timestamp = doc.getLong("timestamp") ?: System.currentTimeMillis()
+                )
+            }
+
+            val presetsSnap = userDoc.collection("presets").get().await()
+            val presets = presetsSnap.documents.mapNotNull { doc ->
+                val id = doc.getLong("id") ?: return@mapNotNull null
+                val title = doc.getString("title") ?: return@mapNotNull null
+                val defaultPoints = (doc.getLong("defaultPoints") ?: return@mapNotNull null).toInt()
+                BehaviorPreset(
+                    id = id,
+                    title = title,
+                    defaultPoints = defaultPoints,
+                    emoji = doc.getString("emoji") ?: "⭐"
+                )
+            }
+
+            _accountState.value = _accountState.value.copy(
+                isSyncing = false,
+                lastSyncMillis = System.currentTimeMillis()
+            )
+            KudozBackupData(profiles = profiles, entries = entries, presets = presets)
+        } catch (t: Throwable) {
+            _accountState.value = _accountState.value.copy(isSyncing = false)
+            throw t
+        }
+    }
+
+    suspend fun deleteAccountAndCloudData(): Result<Unit> = runCatching {
+        val user = auth.currentUser ?: error("Not signed in.")
+        val userDoc = db.collection("users").document(user.uid)
+
+        _accountState.value = _accountState.value.copy(isSyncing = true)
+        try {
+            deleteAllInSubcollection(userDoc, "entries")
+            deleteAllInSubcollection(userDoc, "profiles")
+            deleteAllInSubcollection(userDoc, "presets")
+            userDoc.delete().await()
+            user.delete().await()
+            _accountState.value = CloudAccountState()
+        } catch (t: Throwable) {
+            _accountState.value = _accountState.value.copy(isSyncing = false)
+            throw t
+        }
+    }
+
+    private suspend fun syncSubcollection(
+        parentDoc: DocumentReference,
+        subcollectionName: String,
+        desiredDocs: Map<String, Map<String, Any>>
+    ) {
+        val collection = parentDoc.collection(subcollectionName)
+        val existingIds = collection.get().await().documents.map { it.id }.toSet()
+        val idsToDelete = existingIds - desiredDocs.keys
+
+        // Commit writes in safe chunks (< 500 ops per Firestore batch)
+        desiredDocs.entries.chunked(400).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { (docId, payload) ->
+                batch.set(collection.document(docId), payload)
+            }
+            batch.commit().await()
+        }
+
+        // Commit deletes in safe chunks
+        idsToDelete.chunked(400).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { docId ->
+                batch.delete(collection.document(docId))
+            }
+            batch.commit().await()
+        }
+    }
+
+    private suspend fun deleteAllInSubcollection(
+        parentDoc: DocumentReference,
+        subcollectionName: String
+    ) {
+        val docs = parentDoc.collection(subcollectionName).get().await().documents
+        docs.chunked(400).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { doc -> batch.delete(doc.reference) }
+            batch.commit().await()
+        }
+    }
+}

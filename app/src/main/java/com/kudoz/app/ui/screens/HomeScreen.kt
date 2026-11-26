@@ -1,0 +1,599 @@
+package com.kudoz.app.ui.screens
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.kudoz.app.data.model.BehaviorEntry
+import com.kudoz.app.data.model.KidProfile
+import com.kudoz.app.data.model.MonthlySummary
+import com.kudoz.app.ui.components.BehaviorEntryCard
+import com.kudoz.app.ui.theme.GoodGreen
+import com.kudoz.app.ui.theme.UnwantedRed
+import com.kudoz.app.ui.viewmodel.EntryFilter
+import com.kudoz.app.ui.viewmodel.KudozUiState
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+@Composable
+fun HomeScreen(
+    uiState: KudozUiState,
+    onSelectProfile: (Long) -> Unit,
+    onAddProfileClick: () -> Unit,
+    onLogBehaviorClick: (isPositive: Boolean) -> Unit,
+    onFilterChange: (EntryFilter) -> Unit,
+    onEditEntry: (BehaviorEntry) -> Unit,
+    onDeleteEntry: (BehaviorEntry) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    if (uiState.profiles.isEmpty()) {
+        if (uiState.isLoading) {
+            Box(
+                modifier = modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                androidx.compose.material3.CircularProgressIndicator()
+            }
+        } else {
+            WelcomeEmptyState(
+                onCreateFirstProfile = onAddProfileClick,
+                modifier = modifier
+            )
+        }
+        return
+    }
+
+    val summary = uiState.currentMonthSummary
+    val selectedProfile = uiState.selectedProfile
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // 1. Profile Switcher Bar
+        item {
+            ProfileSwitcherRow(
+                profiles = uiState.profiles,
+                selectedProfileId = selectedProfile?.id,
+                profileScores = uiState.profileNetScoresThisMonth,
+                onSelect = onSelectProfile,
+                onAddProfile = onAddProfileClick
+            )
+        }
+
+        // 2. Hero Score Card for Selected Profile
+        if (summary != null) {
+            item {
+                HeroMonthlyScoreCard(
+                    summary = summary,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
+        }
+
+        // 3. Quick Action Buttons (+ Stars / - Zaps)
+        if (selectedProfile != null) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Button(
+                        onClick = { onLogBehaviorClick(true) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = GoodGreen,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(54.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Star,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Add Stars",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    Button(
+                        onClick = { onLogBehaviorClick(false) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = UnwantedRed,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(54.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Bolt,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Log Zap",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+
+        // 4. Activity Section Header + Filters
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "This Month's Mission Log",
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                    Text(
+                        text = "${uiState.filteredHomeEntries.size} entries",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = uiState.homeFilter == EntryFilter.ALL,
+                        onClick = { onFilterChange(EntryFilter.ALL) },
+                        label = { Text("All") }
+                    )
+                    FilterChip(
+                        selected = uiState.homeFilter == EntryFilter.GOOD,
+                        onClick = { onFilterChange(EntryFilter.GOOD) },
+                        label = { Text("⭐ Stars (+)") }
+                    )
+                    FilterChip(
+                        selected = uiState.homeFilter == EntryFilter.UNWANTED,
+                        onClick = { onFilterChange(EntryFilter.UNWANTED) },
+                        label = { Text("⚡ Zaps (-)") }
+                    )
+                }
+            }
+        }
+
+        // 5. Entries List or Empty State
+        val entries = uiState.filteredHomeEntries
+        if (entries.isEmpty()) {
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(text = "✨", fontSize = 36.sp)
+                        Text(
+                            text = "No mission entries yet",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = "Tap Add Stars or Log Zap above to record ${selectedProfile?.name ?: "your child"}'s daily wins and notes.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+        } else {
+            items(entries, key = { it.id }) { entry ->
+                BehaviorEntryCard(
+                    entry = entry,
+                    onEdit = onEditEntry,
+                    onDelete = onDeleteEntry,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun ProfileSwitcherRow(
+    profiles: List<KidProfile>,
+    selectedProfileId: Long?,
+    profileScores: Map<Long, Int>,
+    onSelect: (Long) -> Unit,
+    onAddProfile: (() -> Unit)? = null
+) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        items(profiles, key = { it.id }) { profile ->
+            val isSelected = profile.id == selectedProfileId
+            val accent = Color(profile.accentColorHex)
+            val score = profileScores[profile.id] ?: 0
+            val scoreLabel = if (score >= 0) "+$score" else "$score"
+
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = if (isSelected) accent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surface,
+                shadowElevation = if (isSelected) 0.dp else 1.dp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(18.dp))
+                    .then(
+                        if (isSelected) Modifier.border(2.dp, accent, RoundedCornerShape(18.dp))
+                        else Modifier
+                    )
+                    .clickable { onSelect(profile.id) }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(accent.copy(alpha = 0.2f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(text = profile.avatarEmoji, fontSize = 18.sp)
+                    }
+                    Column {
+                        Text(
+                            text = profile.name,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "$scoreLabel ⭐",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (score >= 0) GoodGreen else UnwantedRed,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
+
+        if (onAddProfile != null) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable(onClick = onAddProfile)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Add child",
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Add Kid",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroMonthlyScoreCard(
+    summary: MonthlySummary,
+    modifier: Modifier = Modifier
+) {
+    val accent = Color(summary.profile.accentColorHex)
+    val darkAccent = Color(
+        red = (accent.red * 0.72f).coerceIn(0f, 1f),
+        green = (accent.green * 0.72f).coerceIn(0f, 1f),
+        blue = (accent.blue * 0.72f).coerceIn(0f, 1f),
+        alpha = 1f
+    )
+    val monthLabel = summary.yearMonth.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()))
+    val animatedProgress by animateFloatAsState(
+        targetValue = summary.goalProgress,
+        animationSpec = tween(durationMillis = 600),
+        label = "goalProgress"
+    )
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Brush.linearGradient(colors = listOf(accent, darkAccent)))
+                .padding(20.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                // Top Row: Profile + Rank Badge
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.22f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(text = summary.profile.avatarEmoji, fontSize = 24.sp)
+                        }
+                        Column {
+                            Text(
+                                text = summary.profile.name,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = Color.White
+                            )
+                            Text(
+                                text = monthLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White.copy(alpha = 0.85f)
+                            )
+                        }
+                    }
+
+                    // Rank Chip
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = 0.2f))
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "${summary.rank.emoji} ${summary.rank.title}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                // Big Cumulative Score + Progress
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        val scoreFormatted = if (summary.netScore >= 0) "+${summary.netScore}" else "${summary.netScore}"
+                        Text(
+                            text = "$scoreFormatted ⭐",
+                            style = MaterialTheme.typography.displaySmall,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "Goal: ${summary.profile.monthlyGoal} ⭐",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White.copy(alpha = 0.9f)
+                        )
+                    }
+
+                    LinearProgressIndicator(
+                        progress = { animatedProgress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(10.dp)
+                            .clip(RoundedCornerShape(5.dp)),
+                        color = Color(0xFFFDE047),
+                        trackColor = Color.White.copy(alpha = 0.25f),
+                        strokeCap = StrokeCap.Round
+                    )
+
+                    if (summary.profile.rewardTitle.isNotBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.EmojiEvents,
+                                contentDescription = null,
+                                tint = Color(0xFFFDE047),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = if (summary.goalReached) {
+                                    "Mission Reward Unlocked: ${summary.profile.rewardTitle}!"
+                                } else {
+                                    "${summary.pointsRemainingToGoal} ⭐ to unlock: ${summary.profile.rewardTitle}"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White.copy(alpha = 0.95f)
+                            )
+                        }
+                    }
+                }
+
+                // Stars vs Zaps Sub-Stats
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.Black.copy(alpha = 0.16f))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    StatMiniItem(label = "Stars (+)", value = "+${summary.totalGoodPoints} ⭐", count = "${summary.goodCount}x")
+                    StatMiniItem(label = "Zaps (-)", value = "${summary.totalUnwantedPoints} ⚡", count = "${summary.unwantedCount}x")
+                    StatMiniItem(
+                        label = "Star Rate",
+                        value = "${(summary.positivityRatio * 100).toInt()}%",
+                        count = "${summary.totalCount} total"
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatMiniItem(label: String, value: String, count: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = Color.White.copy(alpha = 0.78f)
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.ExtraBold,
+            color = Color.White
+        )
+        Text(
+            text = count,
+            style = MaterialTheme.typography.labelMedium,
+            color = Color.White.copy(alpha = 0.75f)
+        )
+    }
+}
+
+@Composable
+private fun WelcomeEmptyState(
+    onCreateFirstProfile: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(96.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(text = "🌟", fontSize = 48.sp)
+            }
+
+            Text(
+                text = "Welcome to Kudoz!",
+                style = MaterialTheme.typography.headlineMedium,
+                textAlign = TextAlign.Center
+            )
+
+            Text(
+                text = "Award ⭐ Stars for great daily habits, log ⚡ Zaps for unwanted routines with notes, and celebrate every child's Monthly Mission Report!",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(Modifier.height(8.dp))
+
+            Button(
+                onClick = onCreateFirstProfile,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth(0.8f)
+                    .height(54.dp)
+            ) {
+                Icon(Icons.Default.Add, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Create First Child Profile",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}

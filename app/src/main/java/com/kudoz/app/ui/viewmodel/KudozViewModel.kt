@@ -1,0 +1,464 @@
+package com.kudoz.app.ui.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.kudoz.app.data.cloud.CloudAccountState
+import com.kudoz.app.data.cloud.CloudSyncManager
+import com.kudoz.app.data.export.DataExporter
+import com.kudoz.app.data.local.PinPreferences
+import com.kudoz.app.data.model.BehaviorEntry
+import com.kudoz.app.data.model.BehaviorPreset
+import com.kudoz.app.data.model.KidProfile
+import com.kudoz.app.data.model.MonthlySummary
+import com.kudoz.app.data.repository.KudozRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.time.YearMonth
+
+enum class EntryFilter {
+    ALL, GOOD, UNWANTED
+}
+
+data class KudozUiState(
+    val profiles: List<KidProfile> = emptyList(),
+    val selectedProfile: KidProfile? = null,
+    val currentMonth: YearMonth = YearMonth.now(),
+    val reportMonth: YearMonth = YearMonth.now(),
+    val currentMonthSummary: MonthlySummary? = null,
+    val reportMonthSummary: MonthlySummary? = null,
+    val profileNetScoresThisMonth: Map<Long, Int> = emptyMap(),
+    val presets: List<BehaviorPreset> = emptyList(),
+    val homeFilter: EntryFilter = EntryFilter.ALL,
+    val isParentPinEnabled: Boolean = false,
+    val isParentUnlocked: Boolean = true,
+    val cloudAccount: CloudAccountState = CloudAccountState(),
+    val isLoading: Boolean = true
+) {
+    val filteredHomeEntries: List<BehaviorEntry>
+        get() {
+            val all = currentMonthSummary?.entries.orEmpty()
+            return when (homeFilter) {
+                EntryFilter.ALL -> all
+                EntryFilter.GOOD -> all.filter { it.points > 0 }
+                EntryFilter.UNWANTED -> all.filter { it.points < 0 }
+            }
+        }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class KudozViewModel(
+    private val repository: KudozRepository,
+    private val pinPreferences: PinPreferences,
+    private val cloudSyncManager: CloudSyncManager
+) : ViewModel() {
+
+    private val currentMonthFlow = MutableStateFlow(YearMonth.now())
+    private val reportMonthFlow = MutableStateFlow(YearMonth.now())
+    private val selectedProfileIdFlow = MutableStateFlow<Long?>(null)
+    private val homeFilterFlow = MutableStateFlow(EntryFilter.ALL)
+    private val sessionUnlockedFlow = MutableStateFlow(!pinPreferences.isPinEnabled.value)
+
+    init {
+        viewModelScope.launch {
+            repository.ensureDefaultPresetsSeeded()
+            repository.ensureDefaultProfileSeeded()
+        }
+    }
+
+    private val selectedProfileFlow = combine(
+        repository.profiles,
+        selectedProfileIdFlow
+    ) { profiles, selectedId ->
+        profiles.find { it.id == selectedId } ?: profiles.firstOrNull()
+    }
+
+    private val currentMonthEntriesFlow = combine(
+        selectedProfileFlow,
+        currentMonthFlow
+    ) { profile, month -> profile to month }
+        .flatMapLatest { (profile, month) ->
+            if (profile == null) flowOf(emptyList())
+            else repository.getEntriesForMonth(profile.id, month)
+        }
+
+    private val reportMonthEntriesFlow = combine(
+        selectedProfileFlow,
+        reportMonthFlow
+    ) { profile, month -> profile to month }
+        .flatMapLatest { (profile, month) ->
+            if (profile == null) flowOf(emptyList())
+            else repository.getEntriesForMonth(profile.id, month)
+        }
+
+    private val allCurrentMonthEntriesFlow = currentMonthFlow.flatMapLatest { month ->
+        repository.getAllEntriesForMonth(month)
+    }
+
+    private val lockStateFlow = combine(
+        pinPreferences.isPinEnabled,
+        sessionUnlockedFlow
+    ) { enabled, unlocked ->
+        enabled to (!enabled || unlocked)
+    }
+
+    val uiState: StateFlow<KudozUiState> = combine(
+        combine(
+            repository.profiles,
+            selectedProfileFlow,
+            repository.presets,
+            homeFilterFlow
+        ) { profiles, selected, presets, filter ->
+            Quadruple(profiles, selected, presets, filter)
+        },
+        combine(
+            currentMonthFlow,
+            reportMonthFlow,
+            currentMonthEntriesFlow,
+            reportMonthEntriesFlow,
+            allCurrentMonthEntriesFlow
+        ) { currentMonth, reportMonth, currentEntries, reportEntries, allCurrentEntries ->
+            Quintuple(currentMonth, reportMonth, currentEntries, reportEntries, allCurrentEntries)
+        },
+        lockStateFlow,
+        cloudSyncManager.accountState
+    ) { left, right, lockState, cloudAccount ->
+        val (profiles, selected, presets, filter) = left
+        val (currentMonth, reportMonth, currentEntries, reportEntries, allCurrentEntries) = right
+        val (isPinEnabled, isUnlocked) = lockState
+
+        val scoresMap = allCurrentEntries
+            .groupBy { it.profileId }
+            .mapValues { (_, list) -> list.sumOf { it.points } }
+
+        KudozUiState(
+            profiles = profiles,
+            selectedProfile = selected,
+            currentMonth = currentMonth,
+            reportMonth = reportMonth,
+            currentMonthSummary = selected?.let { MonthlySummary(currentMonth, it, currentEntries) },
+            reportMonthSummary = selected?.let { MonthlySummary(reportMonth, it, reportEntries) },
+            profileNetScoresThisMonth = scoresMap,
+            presets = presets,
+            homeFilter = filter,
+            isParentPinEnabled = isPinEnabled,
+            isParentUnlocked = isUnlocked,
+            cloudAccount = cloudAccount,
+            isLoading = false
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = KudozUiState(
+            isParentPinEnabled = pinPreferences.isPinEnabled.value,
+            isParentUnlocked = !pinPreferences.isPinEnabled.value,
+            cloudAccount = cloudSyncManager.accountState.value
+        )
+    )
+
+    // --- Parent PIN Controls ---
+    fun setParentPin(pin: String) {
+        pinPreferences.setPin(pin)
+        sessionUnlockedFlow.value = true
+    }
+
+    fun verifyAndUnlockParent(pin: String): Boolean {
+        val ok = pinPreferences.verifyPin(pin)
+        if (ok) {
+            sessionUnlockedFlow.value = true
+        }
+        return ok
+    }
+
+    fun lockParentMode() {
+        if (pinPreferences.isPinEnabled.value) {
+            sessionUnlockedFlow.value = false
+        }
+    }
+
+    fun disableParentPin() {
+        pinPreferences.disablePin()
+        sessionUnlockedFlow.value = true
+    }
+
+    // --- Cloud Account & Sync Controls ---
+    fun signUpAndSync(
+        email: String,
+        password: String,
+        onComplete: (Result<String>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val authResult = cloudSyncManager.signUp(email, password)
+            if (authResult.isFailure) {
+                onComplete(Result.failure(authResult.exceptionOrNull() ?: Exception("Sign-up failed.")))
+                return@launch
+            }
+            val snapshot = repository.getBackupSnapshot()
+            val syncResult = cloudSyncManager.pushBackupToCloud(snapshot)
+            if (syncResult.isSuccess) {
+                onComplete(Result.success("Account linked & synced to cloud!"))
+            } else {
+                onComplete(Result.failure(syncResult.exceptionOrNull() ?: Exception("Account created, but sync failed.")))
+            }
+        }
+    }
+
+    fun signInAndSync(
+        email: String,
+        password: String,
+        onComplete: (Result<String>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val authResult = cloudSyncManager.signIn(email, password)
+            if (authResult.isFailure) {
+                onComplete(Result.failure(authResult.exceptionOrNull() ?: Exception("Sign-in failed.")))
+                return@launch
+            }
+            val cloudResult = cloudSyncManager.pullBackupFromCloud()
+            val cloudData = cloudResult.getOrNull()
+            if (cloudData != null && cloudData.profiles.isNotEmpty()) {
+                repository.replaceAllData(cloudData)
+                onComplete(Result.success("Signed in & restored ${cloudData.profiles.size} child profile(s)!"))
+            } else {
+                val localSnapshot = repository.getBackupSnapshot()
+                if (localSnapshot.profiles.isNotEmpty()) {
+                    cloudSyncManager.pushBackupToCloud(localSnapshot)
+                }
+                onComplete(Result.success("Signed in & synced!"))
+            }
+        }
+    }
+
+    fun sendPasswordReset(email: String, onComplete: (Result<Unit>) -> Unit) {
+        viewModelScope.launch {
+            onComplete(cloudSyncManager.sendPasswordReset(email))
+        }
+    }
+
+    fun pushToCloudNow(onComplete: (Result<String>) -> Unit) {
+        viewModelScope.launch {
+            val snapshot = repository.getBackupSnapshot()
+            val result = cloudSyncManager.pushBackupToCloud(snapshot)
+            if (result.isSuccess) {
+                onComplete(Result.success("Cloud backup updated!"))
+            } else {
+                onComplete(Result.failure(result.exceptionOrNull() ?: Exception("Cloud sync failed.")))
+            }
+        }
+    }
+
+    fun pullFromCloudNow(onComplete: (Result<String>) -> Unit) {
+        viewModelScope.launch {
+            val result = cloudSyncManager.pullBackupFromCloud()
+            result.onSuccess { data ->
+                if (data.profiles.isEmpty() && data.entries.isEmpty()) {
+                    onComplete(Result.success("No cloud data found yet."))
+                } else {
+                    repository.replaceAllData(data)
+                    onComplete(Result.success("Restored ${data.profiles.size} profile(s) & ${data.entries.size} entries from cloud!"))
+                }
+            }.onFailure { err ->
+                onComplete(Result.failure(err))
+            }
+        }
+    }
+
+    fun signOutCloud() {
+        cloudSyncManager.signOut()
+    }
+
+    fun deleteCloudAccount(onComplete: (Result<String>) -> Unit) {
+        viewModelScope.launch {
+            val result = cloudSyncManager.deleteAccountAndCloudData()
+            if (result.isSuccess) {
+                onComplete(Result.success("Cloud account & cloud data permanently deleted."))
+            } else {
+                onComplete(Result.failure(result.exceptionOrNull() ?: Exception("Could not delete account.")))
+            }
+        }
+    }
+
+    private fun triggerAutoCloudSync() {
+        if (!cloudSyncManager.accountState.value.isSignedIn) return
+        viewModelScope.launch {
+            val snapshot = repository.getBackupSnapshot()
+            cloudSyncManager.pushBackupToCloud(snapshot)
+        }
+    }
+
+    // --- Export & Import ---
+    suspend fun buildCsvExport(): String {
+        val snapshot = repository.getBackupSnapshot()
+        return DataExporter.buildCsv(snapshot.profiles, snapshot.entries)
+    }
+
+    suspend fun buildJsonBackup(): String {
+        val snapshot = repository.getBackupSnapshot()
+        return DataExporter.buildBackupJson(snapshot.profiles, snapshot.entries, snapshot.presets)
+    }
+
+    fun importBackupJson(jsonString: String, onComplete: (Result<String>) -> Unit) {
+        viewModelScope.launch {
+            runCatching {
+                val parsed = DataExporter.parseBackupJson(jsonString)
+                repository.replaceAllData(parsed)
+                triggerAutoCloudSync()
+                "Restored ${parsed.profiles.size} profile(s) & ${parsed.entries.size} entries!"
+            }.also(onComplete)
+        }
+    }
+
+    // --- Profiles & Entries ---
+    fun selectProfile(profileId: Long) {
+        selectedProfileIdFlow.value = profileId
+    }
+
+    fun setHomeFilter(filter: EntryFilter) {
+        homeFilterFlow.value = filter
+    }
+
+    fun previousReportMonth() {
+        reportMonthFlow.value = reportMonthFlow.value.minusMonths(1)
+    }
+
+    fun nextReportMonth() {
+        val next = reportMonthFlow.value.plusMonths(1)
+        if (!next.isAfter(YearMonth.now())) {
+            reportMonthFlow.value = next
+        }
+    }
+
+    fun addProfile(
+        name: String,
+        avatarEmoji: String,
+        accentColorHex: Long,
+        monthlyGoal: Int,
+        rewardTitle: String
+    ) {
+        val trimmedName = name.trim()
+        if (trimmedName.isEmpty()) return
+        viewModelScope.launch {
+            val newId = repository.addProfile(
+                KidProfile(
+                    name = trimmedName,
+                    avatarEmoji = avatarEmoji,
+                    accentColorHex = accentColorHex,
+                    monthlyGoal = monthlyGoal.coerceAtLeast(10),
+                    rewardTitle = rewardTitle.trim()
+                )
+            )
+            selectedProfileIdFlow.value = newId
+            triggerAutoCloudSync()
+        }
+    }
+
+    fun updateProfile(profile: KidProfile) {
+        if (profile.name.trim().isEmpty()) return
+        viewModelScope.launch {
+            repository.updateProfile(
+                profile.copy(
+                    name = profile.name.trim(),
+                    monthlyGoal = profile.monthlyGoal.coerceAtLeast(10),
+                    rewardTitle = profile.rewardTitle.trim()
+                )
+            )
+            triggerAutoCloudSync()
+        }
+    }
+
+    fun deleteProfile(profile: KidProfile) {
+        viewModelScope.launch {
+            repository.deleteProfile(profile)
+            if (selectedProfileIdFlow.value == profile.id) {
+                selectedProfileIdFlow.value = null
+            }
+            triggerAutoCloudSync()
+        }
+    }
+
+    fun addEntry(
+        title: String,
+        points: Int,
+        notes: String,
+        timestamp: Long = System.currentTimeMillis()
+    ) {
+        val profileId = uiState.value.selectedProfile?.id ?: return
+        val trimmedTitle = title.trim()
+        if (trimmedTitle.isEmpty() || points == 0) return
+        viewModelScope.launch {
+            repository.addEntry(
+                BehaviorEntry(
+                    profileId = profileId,
+                    title = trimmedTitle,
+                    points = points,
+                    notes = notes.trim(),
+                    timestamp = timestamp
+                )
+            )
+            triggerAutoCloudSync()
+        }
+    }
+
+    fun updateEntry(entry: BehaviorEntry) {
+        if (entry.title.trim().isEmpty() || entry.points == 0) return
+        viewModelScope.launch {
+            repository.updateEntry(
+                entry.copy(
+                    title = entry.title.trim(),
+                    notes = entry.notes.trim()
+                )
+            )
+            triggerAutoCloudSync()
+        }
+    }
+
+    fun deleteEntry(entry: BehaviorEntry) {
+        viewModelScope.launch {
+            repository.deleteEntry(entry)
+            triggerAutoCloudSync()
+        }
+    }
+
+    fun addPreset(title: String, defaultPoints: Int, emoji: String) {
+        val trimmed = title.trim()
+        if (trimmed.isEmpty() || defaultPoints == 0) return
+        viewModelScope.launch {
+            repository.addPreset(
+                BehaviorPreset(
+                    title = trimmed,
+                    defaultPoints = defaultPoints,
+                    emoji = emoji.ifBlank { if (defaultPoints > 0) "⭐" else "⚡" }
+                )
+            )
+            triggerAutoCloudSync()
+        }
+    }
+
+    fun deletePreset(preset: BehaviorPreset) {
+        viewModelScope.launch {
+            repository.deletePreset(preset)
+            triggerAutoCloudSync()
+        }
+    }
+
+    private data class Quadruple<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
+    private data class Quintuple<A, B, C, D, E>(val a: A, val b: B, val c: C, val d: D, val e: E)
+
+    class Factory(
+        private val repository: KudozRepository,
+        private val pinPreferences: PinPreferences,
+        private val cloudSyncManager: CloudSyncManager
+    ) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return KudozViewModel(repository, pinPreferences, cloudSyncManager) as T
+        }
+    }
+}

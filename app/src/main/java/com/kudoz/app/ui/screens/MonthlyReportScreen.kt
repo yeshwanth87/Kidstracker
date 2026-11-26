@@ -1,0 +1,552 @@
+package com.kudoz.app.ui.screens
+
+import android.content.Intent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.kudoz.app.data.model.BehaviorEntry
+import com.kudoz.app.data.model.HabitStat
+import com.kudoz.app.data.model.MonthlySummary
+import com.kudoz.app.ui.components.BehaviorEntryCard
+import com.kudoz.app.ui.theme.GoodGreen
+import com.kudoz.app.ui.theme.GoodGreenSurface
+import com.kudoz.app.ui.theme.KudozAmber
+import com.kudoz.app.ui.theme.KudozAmberSoft
+import com.kudoz.app.ui.theme.UnwantedRed
+import com.kudoz.app.ui.theme.UnwantedRedSurface
+import com.kudoz.app.ui.viewmodel.KudozUiState
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+@Composable
+fun MonthlyReportScreen(
+    uiState: KudozUiState,
+    onSelectProfile: (Long) -> Unit,
+    onPreviousMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    onEditEntry: (BehaviorEntry) -> Unit,
+    onDeleteEntry: (BehaviorEntry) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val summary = uiState.reportMonthSummary
+
+    if (uiState.profiles.isEmpty() || summary == null) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "Create a child profile first to view their Monthly Mission Report.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+        }
+        return
+    }
+
+    val isCurrentMonth = uiState.reportMonth == YearMonth.now()
+    val monthTitle = uiState.reportMonth.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()))
+
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Profile Switcher
+        item {
+            ProfileSwitcherRow(
+                profiles = uiState.profiles,
+                selectedProfileId = uiState.selectedProfile?.id,
+                profileScores = uiState.profileNetScoresThisMonth,
+                onSelect = onSelectProfile
+            )
+        }
+
+        // Month Navigator Bar
+        item {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 1.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    IconButton(onClick = onPreviousMonth) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                            contentDescription = "Previous month"
+                        )
+                    }
+
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = monthTitle,
+                            style = MaterialTheme.typography.titleLarge
+                        )
+                        Text(
+                            text = if (isCurrentMonth) "🚀 Monthly Mission Report" else "📦 Archived Mission Report",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onNextMonth,
+                        enabled = !isCurrentMonth
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = "Next month"
+                        )
+                    }
+                }
+            }
+        }
+
+        // Cumulative Final Output Card
+        item {
+            CumulativeFinalScoreCard(
+                summary = summary,
+                onShareClick = {
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, "Kudoz Monthly Mission Report - ${summary.profile.name} ($monthTitle)")
+                        putExtra(Intent.EXTRA_TEXT, summary.formatShareableReport())
+                    }
+                    context.startActivity(Intent.createChooser(shareIntent, "Share Monthly Mission Report"))
+                },
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+        }
+
+        // Positivity Breakdown Visual Bar
+        item {
+            PositivityBreakdownCard(
+                summary = summary,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+        }
+
+        // Top Star Habits
+        if (summary.topGoodHabits.isNotEmpty()) {
+            item {
+                HabitInsightsCard(
+                    title = "Top Star Habits ⭐",
+                    subtitle = "Strengths to celebrate this month",
+                    stats = summary.topGoodHabits,
+                    isPositive = true,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
+        }
+
+        // Zaps to Dodge
+        if (summary.topUnwantedHabits.isNotEmpty()) {
+            item {
+                HabitInsightsCard(
+                    title = "Zaps to Dodge ⚡",
+                    subtitle = "Focus areas to power up next month",
+                    stats = summary.topUnwantedHabits,
+                    isPositive = false,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
+        }
+
+        // Full Monthly Log Header
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Mission Log & Notes",
+                    style = MaterialTheme.typography.titleLarge
+                )
+                Text(
+                    text = "${summary.entries.size} entries",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        if (summary.entries.isEmpty()) {
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    )
+                ) {
+                    Text(
+                        text = "No Stars or Zaps were recorded for ${summary.profile.name} in $monthTitle.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp)
+                    )
+                }
+            }
+        } else {
+            items(summary.entries, key = { it.id }) { entry ->
+                BehaviorEntryCard(
+                    entry = entry,
+                    onEdit = onEditEntry,
+                    onDelete = onDeleteEntry,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CumulativeFinalScoreCard(
+    summary: MonthlySummary,
+    onShareClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accent = Color(summary.profile.accentColorHex)
+    val scoreText = if (summary.netScore >= 0) "+${summary.netScore}" else "${summary.netScore}"
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(CircleShape)
+                    .background(accent.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(text = summary.rank.emoji, fontSize = 34.sp)
+            }
+
+            Text(
+                text = "${summary.profile.avatarEmoji} ${summary.profile.name} • ${summary.rank.title}",
+                style = MaterialTheme.typography.titleLarge,
+                textAlign = TextAlign.Center
+            )
+
+            Text(
+                text = "$scoreText ⭐",
+                style = MaterialTheme.typography.displaySmall,
+                color = if (summary.netScore >= 0) GoodGreen else UnwantedRed
+            )
+
+            Text(
+                text = summary.rank.message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+
+            // Reward / Goal Status Pill
+            val statusBg = if (summary.goalReached) KudozAmberSoft else MaterialTheme.colorScheme.surfaceVariant
+            val statusTextColor = if (summary.goalReached) Color(0xFF92400E) else MaterialTheme.colorScheme.onSurfaceVariant
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(statusBg)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.EmojiEvents,
+                    contentDescription = null,
+                    tint = if (summary.goalReached) KudozAmber else statusTextColor,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = when {
+                        summary.goalReached && summary.profile.rewardTitle.isNotBlank() ->
+                            "Mission Complete! Reward: ${summary.profile.rewardTitle}"
+                        summary.goalReached ->
+                            "Monthly Mission Goal of ${summary.profile.monthlyGoal} ⭐ Reached!"
+                        summary.profile.rewardTitle.isNotBlank() ->
+                            "${summary.pointsRemainingToGoal} ⭐ away from ${summary.profile.rewardTitle}"
+                        else ->
+                            "${summary.pointsRemainingToGoal} ⭐ away from Mission Goal (${summary.profile.monthlyGoal} ⭐)"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = statusTextColor,
+                    textAlign = TextAlign.Center
+                )
+            }
+
+            Spacer(Modifier.height(2.dp))
+
+            Button(
+                onClick = onShareClick,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Share,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("Share Monthly Mission Report")
+            }
+        }
+    }
+}
+
+@Composable
+private fun PositivityBreakdownCard(
+    summary: MonthlySummary,
+    modifier: Modifier = Modifier
+) {
+    val goodWeight = summary.positivityRatio.coerceIn(0.05f, 0.95f)
+    val badWeight = (1f - goodWeight).coerceIn(0.05f, 0.95f)
+    val hasBoth = summary.totalGoodPoints > 0 && summary.totalUnwantedPoints < 0
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Stars vs. Zaps Breakdown",
+                style = MaterialTheme.typography.titleMedium
+            )
+
+            // Visual Ratio Bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(14.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                if (summary.totalGoodPoints == 0 && summary.totalUnwantedPoints == 0) {
+                    // Neutral empty bar
+                } else if (!hasBoth) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(if (summary.totalGoodPoints > 0) GoodGreen else UnwantedRed)
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .weight(goodWeight)
+                            .height(14.dp)
+                            .background(GoodGreen)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(badWeight)
+                            .height(14.dp)
+                            .background(UnwantedRed)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(GoodGreenSurface)
+                        .padding(12.dp)
+                ) {
+                    Text(
+                        text = "Stars Earned",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = GoodGreen
+                    )
+                    Text(
+                        text = "+${summary.totalGoodPoints} ⭐",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = GoodGreen,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = "${summary.goodCount} star wins",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = GoodGreen.copy(alpha = 0.8f)
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(UnwantedRedSurface)
+                        .padding(12.dp)
+                ) {
+                    Text(
+                        text = "Zaps",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = UnwantedRed
+                    )
+                    Text(
+                        text = "${summary.totalUnwantedPoints} ⚡",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = UnwantedRed,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = "${summary.unwantedCount} zaps logged",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = UnwantedRed.copy(alpha = 0.8f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HabitInsightsCard(
+    title: String,
+    subtitle: String,
+    stats: List<HabitStat>,
+    isPositive: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val accent = if (isPositive) GoodGreen else UnwantedRed
+    val softBg = if (isPositive) GoodGreenSurface else UnwantedRedSurface
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column {
+                Text(text = title, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            stats.forEach { stat ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stat.title,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = "Logged ${stat.count} ${if (stat.count == 1) "time" else "times"}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(softBg)
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = if (stat.totalPoints >= 0) "+${stat.totalPoints} ⭐" else "${stat.totalPoints} ⚡",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = accent,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

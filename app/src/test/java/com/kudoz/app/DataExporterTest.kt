@@ -1,0 +1,66 @@
+package com.kudoz.app
+
+import com.kudoz.app.data.export.DataExporter
+import com.kudoz.app.data.model.BehaviorEntry
+import com.kudoz.app.data.model.BehaviorPreset
+import com.kudoz.app.data.model.KidProfile
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DataExporterTest {
+
+    @Test
+    fun buildsEscapedCsvWithNotes() {
+        val profiles = listOf(KidProfile(id = 1L, name = "Maya", avatarEmoji = "🦄"))
+        val entries = listOf(
+            BehaviorEntry(
+                id = 10L,
+                profileId = 1L,
+                title = "Kind Words, Sharing",
+                points = 15,
+                notes = "Shared \"Lego\" set\nwith brother",
+                timestamp = 1763400000000L
+            ),
+            BehaviorEntry(
+                id = 11L,
+                profileId = 1L,
+                title = "Screen Time",
+                points = -10,
+                notes = "Extra 20 mins",
+                timestamp = 1763403600000L
+            )
+        )
+
+        val csv = DataExporter.buildCsv(profiles, entries)
+        assertTrue(csv.startsWith("Date,Time,Child Name,Type,Behavior,Stars/Zaps,Notes"))
+        assertTrue(csv.contains("\"Kind Words, Sharing\""))
+        assertTrue(csv.contains("\"Shared \"\"Lego\"\" set\nwith brother\""))
+        assertTrue(csv.contains("Zap (-)"))
+        assertTrue(csv.contains("-10"))
+    }
+
+    @Test
+    fun roundTripsBackupJsonCleanly() {
+        val profiles = listOf(
+            KidProfile(id = 1L, name = "Leo", avatarEmoji = "🚀", monthlyGoal = 120, rewardTitle = "Park Trip")
+        )
+        val entries = listOf(
+            BehaviorEntry(id = 5L, profileId = 1L, title = "Cleaned Room", points = 20, notes = "Spotless!")
+        )
+        val presets = listOf(
+            BehaviorPreset(id = 2L, title = "Reading", defaultPoints = 10, emoji = "📖")
+        )
+
+        val json = DataExporter.buildBackupJson(profiles, entries, presets)
+        val parsed = DataExporter.parseBackupJson(json)
+
+        assertEquals(1, parsed.profiles.size)
+        assertEquals("Leo", parsed.profiles.first().name)
+        assertEquals("Park Trip", parsed.profiles.first().rewardTitle)
+        assertEquals(1, parsed.entries.size)
+        assertEquals("Spotless!", parsed.entries.first().notes)
+        assertEquals(1, parsed.presets.size)
+        assertEquals("Reading", parsed.presets.first().title)
+    }
+}

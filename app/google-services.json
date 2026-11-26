@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "525788262045",
+    "project_id": "kudoz-kids-20261118",
+    "storage_bucket": "kudoz-kids-20261118.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:525788262045:android:ea0748cc5e5ea7bee0ae74",
+        "android_client_info": {
+          "package_name": "com.kudoz.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCh2hukoyLREh3mgUKv4DWCwr5Zkx9yAeo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
