@@ -1,0 +1,202 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — Kudoz (Parent-Managed Kids Behavior Tracker)
+// ===============================================================
+//
+// Strictly per-user ownership under `users/{userId}` (Firebase Auth UID).
+// No cross-user access, no public collections, no document-based roles.
+//
+// Collection: users
+// Document ID: {userId} (must match request.auth.uid)
+// Fields (exact set required):
+//   - email: string (required, max 254 chars, empty or valid email format) - Owner email (PII)
+//   - updatedAt: int (required, >= 0) - Last sync epoch milliseconds
+// Access: Owner may get, create, update, delete. Collection list is denied.
+//
+// Collection: users/{userId}/profiles
+// Document ID: {profileId}
+// Fields (exact set required):
+//   - id: int (required, > 0, immutable on update) - Local/synced profile ID
+//   - name: string (required, 1..80 chars) - Child's display name
+//   - avatarEmoji: string (required, 1..16 chars) - Selected avatar emoji
+//   - accentColorHex: int (required) - Theme accent ARGB color integer
+//   - monthlyGoal: int (required, 10..100000) - Monthly star target
+//   - rewardTitle: string (required, 0..120 chars) - Optional reward description
+//   - createdAt: int (required, >= 0, immutable on update) - Creation epoch milliseconds
+// Access: Owner may read (get, list), create, update, delete.
+//
+// Collection: users/{userId}/entries
+// Document ID: {entryId}
+// Fields (exact set required):
+//   - id: int (required, > 0, immutable on update) - Local/synced entry ID
+//   - profileId: int (required, > 0, immutable on update) - Associated child profile ID
+//   - title: string (required, 1..120 chars) - Behavior entry title
+//   - points: int (required, -1000..1000, != 0) - Signed star/zap points
+//   - notes: string (required, 0..1000 chars) - Optional parent notes
+//   - timestamp: int (required, >= 0) - Event epoch milliseconds (editable via date picker)
+// Access: Owner may read (get, list), create, update, delete.
+//
+// Collection: users/{userId}/presets
+// Document ID: {presetId}
+// Fields (exact set required):
+//   - id: int (required, > 0, immutable on update) - Local/synced preset ID
+//   - title: string (required, 1..120 chars) - Habit/preset title
+//   - defaultPoints: int (required, -1000..1000, != 0) - Signed default points
+//   - emoji: string (required, 1..16 chars) - Preset emoji
+// Access: Owner may read (get, list), create, update, delete.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the caller is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated caller owns the userId namespace
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Enforce exact schema: only allowed fields and all required fields present
+    function hasExactFields(data, fields) {
+      return data.keys().hasOnly(fields) && data.keys().hasAll(fields);
+    }
+
+    // Validate string type and inclusive length bounds
+    function isValidString(value, minLen, maxLen) {
+      return value is string && value.size() >= minLen && value.size() <= maxLen;
+    }
+
+    // Validate integer type and inclusive numeric bounds
+    function isValidIntRange(value, minVal, maxVal) {
+      return value is int && value >= minVal && value <= maxVal;
+    }
+
+    // Validate basic email format
+    function isValidEmail(email) {
+      return email is string &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // Ensure immutable fields have not changed on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidUser(data) {
+      return hasExactFields(data, ['email', 'updatedAt']) &&
+        isValidString(data.email, 0, 254) &&
+        (data.email.size() == 0 || isValidEmail(data.email)) &&
+        data.updatedAt is int && data.updatedAt >= 0;
+    }
+
+    function isValidProfile(data) {
+      return hasExactFields(data, [
+          'id',
+          'name',
+          'avatarEmoji',
+          'accentColorHex',
+          'monthlyGoal',
+          'rewardTitle',
+          'createdAt'
+        ]) &&
+        data.id is int && data.id > 0 &&
+        isValidString(data.name, 1, 80) &&
+        isValidString(data.avatarEmoji, 1, 16) &&
+        data.accentColorHex is int &&
+        isValidIntRange(data.monthlyGoal, 10, 100000) &&
+        isValidString(data.rewardTitle, 0, 120) &&
+        data.createdAt is int && data.createdAt >= 0;
+    }
+
+    function isValidEntry(data) {
+      return hasExactFields(data, [
+          'id',
+          'profileId',
+          'title',
+          'points',
+          'notes',
+          'timestamp'
+        ]) &&
+        data.id is int && data.id > 0 &&
+        data.profileId is int && data.profileId > 0 &&
+        isValidString(data.title, 1, 120) &&
+        isValidIntRange(data.points, -1000, 1000) && data.points != 0 &&
+        isValidString(data.notes, 0, 1000) &&
+        data.timestamp is int && data.timestamp >= 0;
+    }
+
+    function isValidPreset(data) {
+      return hasExactFields(data, [
+          'id',
+          'title',
+          'defaultPoints',
+          'emoji'
+        ]) &&
+        data.id is int && data.id > 0 &&
+        isValidString(data.title, 1, 120) &&
+        isValidIntRange(data.defaultPoints, -1000, 1000) && data.defaultPoints != 0 &&
+        isValidString(data.emoji, 1, 16);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // User root document (contains PII email: owner get/write only, no listing)
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) && isValidUser(request.resource.data);
+      allow update: if isOwner(userId) && isValidUser(request.resource.data);
+      allow delete: if isOwner(userId);
+
+      // Child profiles subcollection
+      match /profiles/{profileId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidProfile(request.resource.data);
+        allow update: if isOwner(userId) &&
+          isValidProfile(request.resource.data) &&
+          areImmutableFieldsUnchanged(['id', 'createdAt']);
+        allow delete: if isOwner(userId);
+      }
+
+      // Behavior entries subcollection
+      match /entries/{entryId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidEntry(request.resource.data);
+        allow update: if isOwner(userId) &&
+          isValidEntry(request.resource.data) &&
+          areImmutableFieldsUnchanged(['id', 'profileId']);
+        allow delete: if isOwner(userId);
+      }
+
+      // Behavior presets subcollection
+      match /presets/{presetId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidPreset(request.resource.data);
+        allow update: if isOwner(userId) &&
+          isValidPreset(request.resource.data) &&
+          areImmutableFieldsUnchanged(['id']);
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    // Explicit default-deny fallback for all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
