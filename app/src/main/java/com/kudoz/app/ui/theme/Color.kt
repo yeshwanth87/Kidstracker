@@ -10,6 +10,11 @@ val KudozIndigoDark = Color(0xFF3730A3)
 val KudozAmber = Color(0xFFF59E0B)
 val KudozAmberSoft = Color(0xFFFEF3C7)
 
+// Celestial & Constellation Palette
+val KudozNavy = Color(0xFF0F172A)
+val KudozPurple = Color(0xFF7C3AED)
+val KudozBlue = Color(0xFF2563EB)
+
 // Positive (Good Behavior)
 val GoodGreen = Color(0xFF10B981)
 val GoodGreenDark = Color(0xFF047857)

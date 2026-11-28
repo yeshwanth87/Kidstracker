@@ -71,6 +71,22 @@ data class MonthlySummary(
         .sortedBy { it.totalPoints } // most negative first
         .take(5)
 
+    // --- 88 Constellations Cosmic Milestones ---
+    val monthlyConstellations: List<Constellation>
+        get() = ConstellationCatalog.getConstellationsForMonth(yearMonth.monthValue)
+
+    val unlockedConstellations: List<Constellation>
+        get() = ConstellationCatalog.getUnlockedForMonth(yearMonth.monthValue, netScore)
+
+    val highestUnlockedConstellation: Constellation?
+        get() = ConstellationCatalog.getHighestUnlocked(yearMonth.monthValue, netScore)
+
+    val nextConstellation: Constellation?
+        get() = ConstellationCatalog.getNextMilestone(yearMonth.monthValue, netScore)
+
+    val starsToNextConstellation: Int
+        get() = nextConstellation?.let { (it.requiredStars - netScore).coerceAtLeast(0) } ?: 0
+
     fun formatShareableReport(): String {
         val monthLabel = yearMonth.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()))
         val sb = StringBuilder()

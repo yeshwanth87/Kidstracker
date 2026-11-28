@@ -2,6 +2,7 @@ package com.kudoz.app.ui.screens
 
 import android.content.Intent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,15 +16,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -32,6 +37,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,13 +51,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kudoz.app.data.model.BehaviorEntry
+import com.kudoz.app.data.model.Constellation
 import com.kudoz.app.data.model.HabitStat
 import com.kudoz.app.data.model.MonthlySummary
 import com.kudoz.app.ui.components.BehaviorEntryCard
+import com.kudoz.app.ui.components.MilestoneUnlockedDialog
+import com.kudoz.app.ui.components.StargazerAtlasDialog
 import com.kudoz.app.ui.theme.GoodGreen
 import com.kudoz.app.ui.theme.GoodGreenSurface
 import com.kudoz.app.ui.theme.KudozAmber
 import com.kudoz.app.ui.theme.KudozAmberSoft
+import com.kudoz.app.ui.theme.KudozNavy
+import com.kudoz.app.ui.theme.KudozPurple
 import com.kudoz.app.ui.theme.UnwantedRed
 import com.kudoz.app.ui.theme.UnwantedRedSurface
 import com.kudoz.app.ui.viewmodel.KudozUiState
@@ -88,6 +102,9 @@ fun MonthlyReportScreen(
 
     val isCurrentMonth = uiState.reportMonth == YearMonth.now()
     val monthTitle = uiState.reportMonth.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()))
+
+    var showAtlas by remember { mutableStateOf(false) }
+    var inspectingConstellation by remember { mutableStateOf<Constellation?>(null) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -165,6 +182,16 @@ fun MonthlyReportScreen(
                     }
                     context.startActivity(Intent.createChooser(shareIntent, "Share Monthly Mission Report"))
                 },
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+        }
+
+        // 88 Constellations Cosmic Voyage Card
+        item {
+            ConstellationVoyageCard(
+                summary = summary,
+                onOpenAtlas = { showAtlas = true },
+                onSelectConstellation = { inspectingConstellation = it },
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
         }
@@ -254,6 +281,156 @@ fun MonthlyReportScreen(
                     onDelete = onDeleteEntry,
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
+            }
+        }
+    }
+
+    if (showAtlas) {
+        StargazerAtlasDialog(
+            initialMonth = summary.yearMonth.monthValue,
+            currentScoreThisMonth = summary.netScore,
+            onDismiss = { showAtlas = false }
+        )
+    }
+
+    inspectingConstellation?.let { constellation ->
+        MilestoneUnlockedDialog(
+            constellation = constellation,
+            currentScore = summary.netScore,
+            onDismiss = { inspectingConstellation = null }
+        )
+    }
+}
+
+@Composable
+private fun ConstellationVoyageCard(
+    summary: MonthlySummary,
+    onOpenAtlas: () -> Unit,
+    onSelectConstellation: (Constellation) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val constellations = summary.monthlyConstellations
+    val unlocked = summary.unlockedConstellations
+    val monthTitle = summary.yearMonth.format(DateTimeFormatter.ofPattern("MMMM", Locale.getDefault()))
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Header Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(text = "🌌", fontSize = 24.sp)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            text = "$monthTitle Constellation Voyage",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                        )
+                        Text(
+                            text = "${unlocked.size} of ${constellations.size} Discovered this Month",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = KudozPurple.copy(alpha = 0.12f),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, KudozPurple.copy(alpha = 0.3f)),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onOpenAtlas)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "🔭 88 Atlas",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = KudozPurple
+                        )
+                    }
+                }
+            }
+
+            // Horizontal Carousel of Constellations for this month
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(vertical = 2.dp)
+            ) {
+                items(constellations) { constell ->
+                    val isUnlocked = summary.netScore >= constell.requiredStars
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (isUnlocked) KudozNavy else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                        border = androidx.compose.foundation.BorderStroke(
+                            width = if (isUnlocked) 1.5.dp else 1.dp,
+                            color = if (isUnlocked) KudozAmber else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        modifier = Modifier
+                            .width(135.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable { onSelectConstellation(constell) }
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (isUnlocked) KudozAmber.copy(alpha = 0.25f)
+                                        else MaterialTheme.colorScheme.surfaceVariant
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isUnlocked) {
+                                    Text(text = constell.emoji, fontSize = 22.sp)
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Default.Lock,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = constell.name,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = if (isUnlocked) Color.White else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = if (isUnlocked) "★ ${constell.requiredStars} ⭐" else "🔒 ${constell.requiredStars} ⭐",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isUnlocked) KudozAmber else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
             }
         }
     }

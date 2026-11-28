@@ -4,9 +4,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import com.kudoz.app.data.cloud.CloudAccountState
 import com.kudoz.app.data.model.BehaviorEntry
+import com.kudoz.app.data.model.ConstellationCatalog
 import com.kudoz.app.data.model.DefaultPresets
 import com.kudoz.app.data.model.KidProfile
 import com.kudoz.app.data.model.MonthlySummary
+import com.kudoz.app.ui.components.MilestoneUnlockedDialog
+import com.kudoz.app.ui.components.StargazerAtlasDialog
 import com.kudoz.app.ui.screens.HomeScreen
 import com.kudoz.app.ui.screens.MonthlyReportScreen
 import com.kudoz.app.ui.screens.ProfilesScreen
@@ -148,6 +151,31 @@ fun KudozProfilesPreview() {
             onExportCsvClick = {},
             onExportJsonClick = {},
             onImportJsonClick = {}
+        )
+    }
+}
+
+@Preview(name = "Milestone Unlocked Dialog", showBackground = true)
+@Composable
+fun KudozMilestoneUnlockedPreview() {
+    KudozTheme {
+        val phoenix = ConstellationCatalog.findById("phoenix") ?: ConstellationCatalog.all88.first()
+        MilestoneUnlockedDialog(
+            constellation = phoenix,
+            currentScore = 80,
+            onDismiss = {}
+        )
+    }
+}
+
+@Preview(name = "88 Stargazer Atlas", showBackground = true)
+@Composable
+fun KudozStargazerAtlasPreview() {
+    KudozTheme {
+        StargazerAtlasDialog(
+            initialMonth = 11,
+            currentScoreThisMonth = 80,
+            onDismiss = {}
         )
     }
 }

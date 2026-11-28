@@ -39,6 +39,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,10 +53,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kudoz.app.data.model.BehaviorEntry
+import com.kudoz.app.data.model.Constellation
 import com.kudoz.app.data.model.KidProfile
 import com.kudoz.app.data.model.MonthlySummary
 import com.kudoz.app.ui.components.BehaviorEntryCard
+import com.kudoz.app.ui.components.MilestoneUnlockedDialog
+import com.kudoz.app.ui.components.StargazerAtlasDialog
 import com.kudoz.app.ui.theme.GoodGreen
+import com.kudoz.app.ui.theme.KudozAmber
+import com.kudoz.app.ui.theme.KudozNavy
 import com.kudoz.app.ui.theme.UnwantedRed
 import com.kudoz.app.ui.viewmodel.EntryFilter
 import com.kudoz.app.ui.viewmodel.KudozUiState
@@ -91,6 +99,9 @@ fun HomeScreen(
     val summary = uiState.currentMonthSummary
     val selectedProfile = uiState.selectedProfile
 
+    var showAtlas by remember { mutableStateOf(false) }
+    var inspectingConstellation by remember { mutableStateOf<Constellation?>(null) }
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 24.dp),
@@ -112,6 +123,8 @@ fun HomeScreen(
             item {
                 HeroMonthlyScoreCard(
                     summary = summary,
+                    onOpenAtlas = { showAtlas = true },
+                    onOpenConstellation = { inspectingConstellation = it },
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
@@ -266,6 +279,22 @@ fun HomeScreen(
             }
         }
     }
+
+    if (showAtlas) {
+        StargazerAtlasDialog(
+            initialMonth = summary?.yearMonth?.monthValue ?: java.time.LocalDate.now().monthValue,
+            currentScoreThisMonth = summary?.netScore ?: 0,
+            onDismiss = { showAtlas = false }
+        )
+    }
+
+    inspectingConstellation?.let { constellation ->
+        MilestoneUnlockedDialog(
+            constellation = constellation,
+            currentScore = summary?.netScore ?: 0,
+            onDismiss = { inspectingConstellation = null }
+        )
+    }
 }
 
 @Composable
@@ -363,6 +392,8 @@ fun ProfileSwitcherRow(
 @Composable
 private fun HeroMonthlyScoreCard(
     summary: MonthlySummary,
+    onOpenAtlas: () -> Unit,
+    onOpenConstellation: (Constellation) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val accent = Color(summary.profile.accentColorHex)
@@ -391,7 +422,7 @@ private fun HeroMonthlyScoreCard(
                 .padding(20.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                // Top Row: Profile + Rank Badge
+                // Top Row: Profile + Constellation Badge + Rank Badge
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -424,19 +455,43 @@ private fun HeroMonthlyScoreCard(
                         }
                     }
 
-                    // Rank Chip
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color.White.copy(alpha = 0.2f))
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text(
-                            text = "${summary.rank.emoji} ${summary.rank.title}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold
-                        )
+                        // Constellation Badge
+                        summary.highestUnlockedConstellation?.let { constell ->
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = KudozAmber.copy(alpha = 0.32f),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, KudozAmber),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { onOpenConstellation(constell) }
+                            ) {
+                                Text(
+                                    text = "${constell.emoji} ${constell.name}",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+
+                        // Rank Chip
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color.White.copy(alpha = 0.2f))
+                                .padding(horizontal = 8.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = "${summary.rank.emoji} ${summary.rank.title}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
 
@@ -470,6 +525,44 @@ private fun HeroMonthlyScoreCard(
                         trackColor = Color.White.copy(alpha = 0.25f),
                         strokeCap = StrokeCap.Round
                     )
+
+                    // Constellation Milestone Tracker Bar
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(onClick = onOpenAtlas),
+                        color = Color.White.copy(alpha = 0.16f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val nextConstell = summary.nextConstellation
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(text = "🌌", fontSize = 14.sp)
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (nextConstell != null) {
+                                        "Next: ${nextConstell.emoji} ${nextConstell.name} (${summary.starsToNextConstellation} ⭐ to go)"
+                                    } else {
+                                        "All ${summary.monthlyConstellations.size} Constellations Discovered! 🎉"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = Color.White
+                                )
+                            }
+                            Text(
+                                text = "🔭 88 Atlas",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = Color(0xFFFDE047)
+                            )
+                        }
+                    }
 
                     if (summary.profile.rewardTitle.isNotBlank()) {
                         Row(

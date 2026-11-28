@@ -1,3 +1,5 @@
+@file:Suppress("DEPRECATION", "OldTargetApi", "ExpiredTargetSdkVersion", "DuplicatePlatformDependency")
+
 import java.io.FileInputStream
 import java.util.Properties
 
@@ -16,7 +18,6 @@ val keystoreProperties = Properties().apply {
     }
 }
 
-@Suppress("DEPRECATION")
 android {
     namespace = "com.kudoz.app"
     @Suppress("GradleDependency")
@@ -25,10 +26,9 @@ android {
     defaultConfig {
         applicationId = "com.kudoz.app"
         minSdk = 26
-        @Suppress("ExpiredTargetSdkVersion", "OldTargetApi")
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -63,7 +63,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_21
     }
 
-    @Suppress("DEPRECATION")
     kotlinOptions {
         jvmTarget = "21"
     }
@@ -84,12 +83,14 @@ android {
 }
 
 dependencies {
+    val composeBom = platform(libs.androidx.compose.bom)
+
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.activity.compose)
-    implementation(platform(libs.androidx.compose.bom))
+    implementation(composeBom)
     implementation(libs.androidx.ui)
     implementation(libs.androidx.ui.graphics)
     implementation(libs.androidx.ui.tooling.preview)
@@ -111,11 +112,10 @@ dependencies {
     implementation(libs.firebase.firestore)
 
     testImplementation(libs.junit)
-    testImplementation("org.json:json:20240303")
+    testImplementation(libs.json)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
-    @Suppress("RedundantPlatformDeclaration", "DuplicatePlatformDependency")
-    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(composeBom)
     androidTestImplementation(libs.androidx.ui.test.junit4)
     debugImplementation(libs.androidx.ui.tooling)
     debugImplementation(libs.androidx.ui.test.manifest)
