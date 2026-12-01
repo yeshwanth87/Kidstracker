@@ -10,6 +10,7 @@ import androidx.room.Update
 import com.kudoz.app.data.model.BehaviorEntry
 import com.kudoz.app.data.model.BehaviorPreset
 import com.kudoz.app.data.model.KidProfile
+import com.kudoz.app.data.model.RewardRedemption
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -66,6 +67,24 @@ interface KudozDao {
         endMillis: Long
     ): Flow<List<BehaviorEntry>>
 
+    @Query("SELECT * FROM behavior_entries WHERE profileId = :profileId ORDER BY timestamp DESC")
+    fun getAllEntriesForProfile(profileId: Long): Flow<List<BehaviorEntry>>
+
+    @Query(
+        """
+        SELECT * FROM behavior_entries
+        WHERE profileId = :profileId
+          AND timestamp >= :startMillis
+          AND timestamp < :endMillis
+        ORDER BY timestamp DESC
+        """
+    )
+    suspend fun getEntriesForProfileInRangeOnce(
+        profileId: Long,
+        startMillis: Long,
+        endMillis: Long
+    ): List<BehaviorEntry>
+
     @Query("SELECT * FROM behavior_entries ORDER BY timestamp DESC")
     suspend fun getAllEntriesOnce(): List<BehaviorEntry>
 
@@ -106,13 +125,34 @@ interface KudozDao {
     @Query("DELETE FROM behavior_presets")
     suspend fun deleteAllPresets(): Int
 
+    // --- Reward Redemptions ---
+    @Query("SELECT * FROM reward_redemptions WHERE profileId = :profileId ORDER BY yearMonth DESC, redeemedAt DESC")
+    fun getRedemptionsForProfile(profileId: Long): Flow<List<RewardRedemption>>
+
+    @Query("SELECT * FROM reward_redemptions ORDER BY redeemedAt DESC")
+    suspend fun getAllRedemptionsOnce(): List<RewardRedemption>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertRedemption(redemption: RewardRedemption): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertRedemptions(redemptions: List<RewardRedemption>)
+
+    @Delete
+    suspend fun deleteRedemption(redemption: RewardRedemption)
+
+    @Query("DELETE FROM reward_redemptions")
+    suspend fun deleteAllRedemptions(): Int
+
     // --- Full Restore Transaction ---
     @Transaction
     suspend fun replaceAllData(
         profiles: List<KidProfile>,
         entries: List<BehaviorEntry>,
-        presets: List<BehaviorPreset>
+        presets: List<BehaviorPreset>,
+        redemptions: List<RewardRedemption> = emptyList()
     ) {
+        deleteAllRedemptions()
         deleteAllEntries()
         deleteAllProfiles()
         if (profiles.isNotEmpty()) {
@@ -122,6 +162,10 @@ interface KudozDao {
         val validEntries = entries.filter { it.profileId in validProfileIds }
         if (validEntries.isNotEmpty()) {
             insertEntries(validEntries)
+        }
+        val validRedemptions = redemptions.filter { it.profileId in validProfileIds }
+        if (validRedemptions.isNotEmpty()) {
+            insertRedemptions(validRedemptions)
         }
         if (presets.isNotEmpty()) {
             deleteAllPresets()

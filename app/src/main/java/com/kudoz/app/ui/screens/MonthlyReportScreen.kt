@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Share
@@ -34,6 +35,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,7 +56,10 @@ import com.kudoz.app.data.model.BehaviorEntry
 import com.kudoz.app.data.model.Constellation
 import com.kudoz.app.data.model.HabitStat
 import com.kudoz.app.data.model.MonthlySummary
+import com.kudoz.app.data.model.RewardRedemption
+import com.kudoz.app.data.model.StreakSummary
 import com.kudoz.app.ui.components.BehaviorEntryCard
+import com.kudoz.app.ui.components.ConstellationStarMapCanvas
 import com.kudoz.app.ui.components.MilestoneUnlockedDialog
 import com.kudoz.app.ui.components.StargazerAtlasDialog
 import com.kudoz.app.ui.theme.GoodGreen
@@ -66,7 +71,9 @@ import com.kudoz.app.ui.theme.KudozPurple
 import com.kudoz.app.ui.theme.UnwantedRed
 import com.kudoz.app.ui.theme.UnwantedRedSurface
 import com.kudoz.app.ui.viewmodel.KudozUiState
+import java.time.Instant
 import java.time.YearMonth
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -78,6 +85,8 @@ fun MonthlyReportScreen(
     onNextMonth: () -> Unit,
     onEditEntry: (BehaviorEntry) -> Unit,
     onDeleteEntry: (BehaviorEntry) -> Unit,
+    onRedeemReward: (MonthlySummary) -> Unit = {},
+    onDeleteRedemption: (RewardRedemption) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -174,6 +183,8 @@ fun MonthlyReportScreen(
         item {
             CumulativeFinalScoreCard(
                 summary = summary,
+                redemption = uiState.reportMonthRedemption,
+                onRedeemReward = { onRedeemReward(summary) },
                 onShareClick = {
                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
@@ -186,6 +197,14 @@ fun MonthlyReportScreen(
             )
         }
 
+        // Daily Habit Streaks & Consistency Card
+        item {
+            StreakInsightsCard(
+                streak = uiState.streakSummary,
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+        }
+
         // 88 Constellations Cosmic Voyage Card
         item {
             ConstellationVoyageCard(
@@ -194,6 +213,17 @@ fun MonthlyReportScreen(
                 onSelectConstellation = { inspectingConstellation = it },
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
+        }
+
+        // Redeemed Rewards Trophy Case (Goal History)
+        if (uiState.redemptions.isNotEmpty()) {
+            item {
+                RewardHistoryTrophyCard(
+                    redemptions = uiState.redemptions,
+                    onDeleteRedemption = onDeleteRedemption,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
         }
 
         // Positivity Breakdown Visual Bar
@@ -394,19 +424,22 @@ private fun ConstellationVoyageCard(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (isUnlocked) KudozAmber.copy(alpha = 0.25f)
-                                        else MaterialTheme.colorScheme.surfaceVariant
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (isUnlocked) {
-                                    Text(text = constell.emoji, fontSize = 22.sp)
-                                } else {
+                            if (isUnlocked) {
+                                ConstellationStarMapCanvas(
+                                    constellation = constell,
+                                    isUnlocked = true,
+                                    interactive = false,
+                                    compact = true,
+                                    modifier = Modifier.size(54.dp)
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(54.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                                    contentAlignment = Alignment.Center
+                                ) {
                                     Icon(
                                         imageVector = Icons.Default.Lock,
                                         contentDescription = null,
@@ -439,6 +472,8 @@ private fun ConstellationVoyageCard(
 @Composable
 private fun CumulativeFinalScoreCard(
     summary: MonthlySummary,
+    redemption: RewardRedemption?,
+    onRedeemReward: () -> Unit,
     onShareClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -509,8 +544,10 @@ private fun CumulativeFinalScoreCard(
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = when {
+                        redemption != null ->
+                            "Reward Claimed: ${redemption.rewardTitle} ✅"
                         summary.goalReached && summary.profile.rewardTitle.isNotBlank() ->
-                            "Mission Complete! Reward: ${summary.profile.rewardTitle}"
+                            "Mission Complete! Reward Ready: ${summary.profile.rewardTitle}"
                         summary.goalReached ->
                             "Monthly Mission Goal of ${summary.profile.monthlyGoal} ⭐ Reached!"
                         summary.profile.rewardTitle.isNotBlank() ->
@@ -522,6 +559,19 @@ private fun CumulativeFinalScoreCard(
                     color = statusTextColor,
                     textAlign = TextAlign.Center
                 )
+            }
+
+            if (summary.goalReached && summary.profile.rewardTitle.isNotBlank() && redemption == null) {
+                OutlinedButton(
+                    onClick = onRedeemReward,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "🎁 Mark \"${summary.profile.rewardTitle}\" as Claimed",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
 
             Spacer(Modifier.height(2.dp))
@@ -720,6 +770,192 @@ private fun HabitInsightsCard(
                             style = MaterialTheme.typography.labelLarge,
                             color = accent,
                             fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StreakInsightsCard(
+    streak: StreakSummary,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(text = "🔥", fontSize = 22.sp)
+                    Column {
+                        Text(
+                            text = "Daily Habit Streaks",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                        )
+                        Text(
+                            text = if (streak.isActiveToday) "Logged Star Day today!" else "Log Stars today to keep the streak alive",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                streak.badge?.let { badge ->
+                    Surface(
+                        color = KudozAmberSoft,
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text(
+                            text = "${badge.emoji} ${badge.title}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = Color(0xFF92400E),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                StreakMetricBox(
+                    label = "Current",
+                    value = "${streak.currentStreakDays}d",
+                    modifier = Modifier.weight(1f)
+                )
+                StreakMetricBox(
+                    label = "Best Ever",
+                    value = "${streak.bestStreakDays}d",
+                    modifier = Modifier.weight(1f)
+                )
+                StreakMetricBox(
+                    label = "Star Days",
+                    value = "${streak.totalStarDays}",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StreakMetricBox(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+            .padding(vertical = 10.dp, horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.primary
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun RewardHistoryTrophyCard(
+    redemptions: List<RewardRedemption>,
+    onDeleteRedemption: (RewardRedemption) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val monthFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())
+    val dateFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault())
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(text = "🏆", fontSize = 22.sp)
+                Column {
+                    Text(
+                        text = "Redeemed Rewards Trophy Case",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                    )
+                    Text(
+                        text = "${redemptions.size} monthly reward${if (redemptions.size == 1) "" else "s"} earned",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            redemptions.forEach { item ->
+                val monthLabel = runCatching {
+                    YearMonth.parse(item.yearMonth).format(monthFormatter)
+                }.getOrDefault(item.yearMonth)
+                val dateLabel = Instant.ofEpochMilli(item.redeemedAt)
+                    .atZone(ZoneId.systemDefault())
+                    .format(dateFormatter)
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "🎁 ${item.rewardTitle}",
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
+                        )
+                        Text(
+                            text = "$monthLabel • ${item.starsAchieved}/${item.starsTarget} ⭐ • Claimed $dateLabel",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(onClick = { onDeleteRedemption(item) }) {
+                        Icon(
+                            imageVector = Icons.Default.DeleteOutline,
+                            contentDescription = "Remove claimed reward",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }

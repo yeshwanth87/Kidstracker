@@ -7,7 +7,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kudoz.app.ui.KudozApp
 import com.kudoz.app.ui.theme.KudozTheme
@@ -21,18 +23,21 @@ class MainActivity : ComponentActivity() {
         val app = application as KudozApplication
 
         setContent {
-            KudozTheme {
+            val viewModel: KudozViewModel = viewModel(
+                factory = KudozViewModel.Factory(
+                    repository = app.repository,
+                    pinPreferences = app.pinPreferences,
+                    appPreferences = app.appPreferences,
+                    cloudSyncManager = app.cloudSyncManager
+                )
+            )
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+            KudozTheme(themeMode = uiState.themeMode) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    val viewModel: KudozViewModel = viewModel(
-                        factory = KudozViewModel.Factory(
-                            repository = app.repository,
-                            pinPreferences = app.pinPreferences,
-                            cloudSyncManager = app.cloudSyncManager
-                        )
-                    )
                     KudozApp(viewModel = viewModel)
                 }
             }

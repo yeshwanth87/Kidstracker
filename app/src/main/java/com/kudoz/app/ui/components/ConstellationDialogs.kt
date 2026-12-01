@@ -24,8 +24,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
@@ -78,7 +80,9 @@ import java.util.Locale
 fun MilestoneUnlockedDialog(
     constellation: Constellation,
     currentScore: Int,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    isCelebration: Boolean = false,
+    isUnlocked: Boolean = currentScore >= constellation.requiredStars
 ) {
     val scale = remember { Animatable(0.85f) }
     LaunchedEffect(Unit) {
@@ -102,175 +106,201 @@ fun MilestoneUnlockedDialog(
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 8.dp
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                KudozNavy.copy(alpha = 0.95f),
-                                MaterialTheme.colorScheme.surface
-                            )
-                        )
-                    )
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                // Celebration Header Tag
-                Surface(
-                    color = KudozAmber.copy(alpha = 0.2f),
-                    shape = RoundedCornerShape(12.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, KudozAmber)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = null,
-                            tint = KudozAmber,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "NEW CONSTELLATION UNLOCKED!",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = KudozAmber
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(18.dp))
-
-                // Pulsing Badge Icon
-                Box(
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Column(
                     modifier = Modifier
-                        .size(92.dp)
-                        .scale(scale.value)
-                        .clip(CircleShape)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
                         .background(
-                            Brush.radialGradient(
+                            Brush.verticalGradient(
                                 listOf(
-                                    KudozAmber,
-                                    KudozPurple,
-                                    Color.Transparent
+                                    KudozNavy.copy(alpha = 0.95f),
+                                    MaterialTheme.colorScheme.surface
                                 )
                             )
                         )
-                        .padding(4.dp),
-                    contentAlignment = Alignment.Center
+                        .padding(22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    // Celebration / Status Header Tag
+                    Surface(
+                        color = KudozAmber.copy(alpha = 0.2f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, KudozAmber)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (isUnlocked) Icons.Default.AutoAwesome else Icons.Default.Lock,
+                                contentDescription = null,
+                                tint = KudozAmber,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = when {
+                                    isCelebration -> "NEW CONSTELLATION UNLOCKED!"
+                                    isUnlocked -> "CONSTELLATION DISCOVERED"
+                                    else -> "UPCOMING MILESTONE (${constellation.requiredStars} ⭐)"
+                                },
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = KudozAmber
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Interactive Star-Map Sky Canvas + Pulsing Emblem Overlay
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .clip(CircleShape)
-                            .background(KudozNavy),
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .height(168.dp)
                     ) {
-                        Text(
-                            text = constellation.emoji,
-                            fontSize = 44.sp
+                        ConstellationStarMapCanvas(
+                            constellation = constellation,
+                            isUnlocked = isUnlocked,
+                            interactive = true,
+                            compact = false,
+                            modifier = Modifier.fillMaxSize()
                         )
+
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(10.dp)
+                                .size(48.dp)
+                                .scale(if (isUnlocked) scale.value else 1f)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.radialGradient(
+                                        listOf(KudozAmber, KudozPurple, Color.Transparent)
+                                    )
+                                )
+                                .padding(2.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(CircleShape)
+                                    .background(KudozNavy),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = constellation.emoji,
+                                    fontSize = 22.sp
+                                )
+                            }
+                        }
                     }
-                }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                // Constellation Title & English Meaning
-                Text(
-                    text = constellation.name,
-                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
-                    color = Color.White
-                )
-                Text(
-                    text = "${constellation.englishTitle} • Month ${constellation.month}",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = KudozAmber
-                )
-                Text(
-                    text = "Alpha Star: ${constellation.alphaStar} (Required: ${constellation.requiredStars} ⭐ • You have: $currentScore ⭐)",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.7f),
-                    textAlign = TextAlign.Center
-                )
+                    // Constellation Title & English Meaning
+                    Text(
+                        text = constellation.name,
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        color = Color.White
+                    )
+                    Text(
+                        text = "${constellation.englishTitle} • Month ${constellation.month}",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = KudozAmber
+                    )
+                    Text(
+                        text = "Alpha Star: ${constellation.alphaStar} (Required: ${constellation.requiredStars} ⭐ • Current: $currentScore ⭐)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.78f),
+                        textAlign = TextAlign.Center
+                    )
 
-                Spacer(modifier = Modifier.height(18.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
-                // Astronomy Science Briefing Card
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                    ),
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(text = "🔭", fontSize = 18.sp)
-                            Spacer(modifier = Modifier.width(8.dp))
+                    // Astronomy Science Briefing Card
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f)
+                        ),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(text = "🔭", fontSize = 18.sp)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Space Briefing",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "Space Briefing",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                text = constellation.astronomyBriefing,
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = constellation.astronomyBriefing,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
-                }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                // Cosmic Life Lesson Card
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = KudozPurple.copy(alpha = 0.15f)
-                    ),
-                    shape = RoundedCornerShape(16.dp),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, KudozPurple.copy(alpha = 0.35f))
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(text = "💡", fontSize = 18.sp)
-                            Spacer(modifier = Modifier.width(8.dp))
+                    // Cosmic Life Lesson Card
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = KudozPurple.copy(alpha = 0.15f)
+                        ),
+                        shape = RoundedCornerShape(16.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, KudozPurple.copy(alpha = 0.35f))
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(text = "💡", fontSize = 18.sp)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Cosmic Life Lesson",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = KudozPurple
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "Cosmic Life Lesson",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = KudozPurple
+                                text = constellation.lifeLesson,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
+                    }
+
+                    Spacer(modifier = Modifier.height(18.dp))
+
+                    // Action Button
+                    Button(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = KudozAmber,
+                            contentColor = Color.Black
+                        ),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
                         Text(
-                            text = constellation.lifeLesson,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface
+                            text = if (isUnlocked) "Keep Shining! ⭐" else "Got It! 🚀",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(22.dp))
-
-                // Action Button
-                Button(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = KudozAmber,
-                        contentColor = Color.Black
-                    ),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Text(
-                        text = "Keep Shining! ⭐",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                if (isCelebration) {
+                    ConfettiBurstOverlay(
+                        triggerKey = constellation.id,
+                        modifier = Modifier.matchParentSize()
                     )
                 }
             }
@@ -452,19 +482,23 @@ fun StargazerAtlasDialog(
                                     .padding(14.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                // Emoji / Badge Circle
-                                Box(
-                                    modifier = Modifier
-                                        .size(48.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (isUnlocked) KudozNavy else MaterialTheme.colorScheme.surfaceVariant
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (isUnlocked) {
-                                        Text(text = constellation.emoji, fontSize = 24.sp)
-                                    } else {
+                                // Star-map / Lock Badge Thumbnail
+                                if (isUnlocked) {
+                                    ConstellationStarMapCanvas(
+                                        constellation = constellation,
+                                        isUnlocked = true,
+                                        interactive = false,
+                                        compact = true,
+                                        modifier = Modifier.size(54.dp)
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(54.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                                        contentAlignment = Alignment.Center
+                                    ) {
                                         Icon(
                                             imageVector = Icons.Default.Lock,
                                             contentDescription = null,
@@ -516,9 +550,12 @@ fun StargazerAtlasDialog(
     }
 
     inspectConstellation?.let { constellation ->
+        val isInspectedUnlocked = selectedMonth == initialMonth && currentScoreThisMonth >= constellation.requiredStars
         MilestoneUnlockedDialog(
             constellation = constellation,
-            currentScore = currentScoreThisMonth,
+            currentScore = if (selectedMonth == initialMonth) currentScoreThisMonth else 0,
+            isCelebration = false,
+            isUnlocked = isInspectedUnlocked,
             onDismiss = { inspectConstellation = null }
         )
     }

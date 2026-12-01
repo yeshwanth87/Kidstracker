@@ -1,9 +1,15 @@
 package com.kudoz.app.ui
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -14,6 +20,7 @@ import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -25,8 +32,10 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,17 +45,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kudoz.app.data.export.DataExporter
 import com.kudoz.app.data.model.BehaviorEntry
 import com.kudoz.app.data.model.KidProfile
+import com.kudoz.app.notifications.ReminderScheduler
 import com.kudoz.app.ui.components.AddEntrySheet
 import com.kudoz.app.ui.components.ConfirmDeleteDialog
 import com.kudoz.app.ui.components.LinkEmailAccountDialog
+import com.kudoz.app.ui.components.MilestoneUnlockedDialog
 import com.kudoz.app.ui.components.ParentPinUnlockDialog
 import com.kudoz.app.ui.components.PresetManagerDialog
 import com.kudoz.app.ui.components.ProfileEditorDialog
@@ -99,6 +113,32 @@ fun KudozApp(viewModel: KudozViewModel) {
     var authError by remember { mutableStateOf<String?>(null) }
     var authInfo by remember { mutableStateOf<String?>(null) }
     var showDeleteAccountConfirm by remember { mutableStateOf(false) }
+    var showPrivacyDialog by remember { mutableStateOf(false) }
+
+    val haptic = LocalHapticFeedback.current
+    val appVersionLabel = remember(context) {
+        runCatching {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.2.0"
+        }.getOrDefault("1.2.0")
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            viewModel.setReminderEnabled(true)
+            ReminderScheduler.scheduleDailyReminder(context)
+            coroutineScope.launch {
+                snackbarHostState.showSnackbar("Daily Star Check-in set for 7:30 PM ⏰")
+            }
+        } else {
+            viewModel.setReminderEnabled(false)
+            coroutineScope.launch {
+                snackbarHostState.showSnackbar("Notification permission is required for daily reminders.")
+            }
+        }
+    }
 
     // File picker for restoring JSON backup
     val importJsonLauncher = rememberLauncherForActivityResult(
@@ -249,6 +289,15 @@ fun KudozApp(viewModel: KudozViewModel) {
                             deletingEntry = entry
                         }
                     },
+                    onRedeemReward = { summary ->
+                        requireParentAccess {
+                            viewModel.redeemMonthReward(summary)
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar("🎁 Marked \"${summary.profile.rewardTitle}\" as claimed!")
+                            }
+                        }
+                    },
                     modifier = Modifier.padding(innerPadding)
                 )
             }
@@ -269,6 +318,23 @@ fun KudozApp(viewModel: KudozViewModel) {
                     onDeleteEntry = { entry ->
                         requireParentAccess {
                             deletingEntry = entry
+                        }
+                    },
+                    onRedeemReward = { summary ->
+                        requireParentAccess {
+                            viewModel.redeemMonthReward(summary)
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar("🎁 Marked \"${summary.profile.rewardTitle}\" as claimed!")
+                            }
+                        }
+                    },
+                    onDeleteRedemption = { redemption ->
+                        requireParentAccess {
+                            viewModel.deleteRedemption(redemption)
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar("Removed claimed reward from Trophy Case")
+                            }
                         }
                     },
                     modifier = Modifier.padding(innerPadding)
@@ -407,6 +473,33 @@ fun KudozApp(viewModel: KudozViewModel) {
                             importJsonLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                         }
                     },
+                    onThemeModeChange = { mode ->
+                        viewModel.setThemeMode(mode)
+                    },
+                    onToggleReminder = { enabled ->
+                        if (enabled) {
+                            val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                                PackageManager.PERMISSION_GRANTED
+                            if (needsPermission) {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                viewModel.setReminderEnabled(true)
+                                ReminderScheduler.scheduleDailyReminder(context)
+                                coroutineScope.launch {
+                                    snackbarHostState.showSnackbar("Daily Star Check-in set for 7:30 PM ⏰")
+                                }
+                            }
+                        } else {
+                            viewModel.setReminderEnabled(false)
+                            ReminderScheduler.cancelDailyReminder(context)
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar("Daily reminder turned off")
+                            }
+                        }
+                    },
+                    onPrivacyPolicyClick = { showPrivacyDialog = true },
+                    appVersionLabel = appVersionLabel,
                     modifier = Modifier.padding(innerPadding)
                 )
             }
@@ -612,6 +705,69 @@ fun KudozApp(viewModel: KudozViewModel) {
                     }.onFailure { err ->
                         authError = err.localizedMessage ?: "Could not send reset email."
                     }
+                }
+            }
+        )
+    }
+
+    // Auto-Celebration when a new Constellation Milestone is unlocked!
+    uiState.celebrationMilestone?.let { milestone ->
+        LaunchedEffect(milestone) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+        MilestoneUnlockedDialog(
+            constellation = milestone.constellation,
+            currentScore = milestone.score,
+            isCelebration = true,
+            isUnlocked = true,
+            onDismiss = viewModel::dismissCelebration
+        )
+    }
+
+    // In-App Privacy Policy Summary & Online Link Dialog
+    if (showPrivacyDialog) {
+        AlertDialog(
+            onDismissRequest = { showPrivacyDialog = false },
+            title = { Text("Privacy & Families Policy") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "• Offline-First: Profiles, Stars, Zaps, and Rewards live locally on your device.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        text = "• Zero Ads or Trackers: Kudoz contains no third-party ads or behavioral analytics.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        text = "• Optional Cloud Sync: If you link a parent email, encrypted backup uses Google Firebase and can be permanently deleted anytime.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showPrivacyDialog = false
+                        runCatching {
+                            val intent = Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://yeshwanth87.github.io/Kidstracker/")
+                            )
+                            context.startActivity(intent)
+                        }.onFailure {
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar("No browser app available to open link.")
+                            }
+                        }
+                    }
+                ) {
+                    Text("Open Full Policy")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPrivacyDialog = false }) {
+                    Text("Close")
                 }
             }
         )

@@ -56,6 +56,8 @@ import com.kudoz.app.data.model.BehaviorEntry
 import com.kudoz.app.data.model.Constellation
 import com.kudoz.app.data.model.KidProfile
 import com.kudoz.app.data.model.MonthlySummary
+import com.kudoz.app.data.model.RewardRedemption
+import com.kudoz.app.data.model.StreakSummary
 import com.kudoz.app.ui.components.BehaviorEntryCard
 import com.kudoz.app.ui.components.MilestoneUnlockedDialog
 import com.kudoz.app.ui.components.StargazerAtlasDialog
@@ -77,6 +79,7 @@ fun HomeScreen(
     onFilterChange: (EntryFilter) -> Unit,
     onEditEntry: (BehaviorEntry) -> Unit,
     onDeleteEntry: (BehaviorEntry) -> Unit,
+    onRedeemReward: (MonthlySummary) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (uiState.profiles.isEmpty()) {
@@ -123,6 +126,9 @@ fun HomeScreen(
             item {
                 HeroMonthlyScoreCard(
                     summary = summary,
+                    streakSummary = uiState.streakSummary,
+                    currentRedemption = uiState.currentMonthRedemption,
+                    onRedeemReward = { onRedeemReward(summary) },
                     onOpenAtlas = { showAtlas = true },
                     onOpenConstellation = { inspectingConstellation = it },
                     modifier = Modifier.padding(horizontal = 16.dp)
@@ -392,6 +398,9 @@ fun ProfileSwitcherRow(
 @Composable
 private fun HeroMonthlyScoreCard(
     summary: MonthlySummary,
+    streakSummary: StreakSummary,
+    currentRedemption: RewardRedemption?,
+    onRedeemReward: () -> Unit,
     onOpenAtlas: () -> Unit,
     onOpenConstellation: (Constellation) -> Unit,
     modifier: Modifier = Modifier
@@ -459,6 +468,22 @@ private fun HeroMonthlyScoreCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        // Daily Habit Streak Pill
+                        if (streakSummary.currentStreakDays > 0) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = Color(0xFFF97316).copy(alpha = 0.28f),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFDBA74))
+                            ) {
+                                Text(
+                                    text = "🔥 ${streakSummary.currentStreakDays}d",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+
                         // Constellation Badge
                         summary.highestUnlockedConstellation?.let { constell ->
                             Surface(
@@ -566,24 +591,51 @@ private fun HeroMonthlyScoreCard(
 
                     if (summary.profile.rewardTitle.isNotBlank()) {
                         Row(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.EmojiEvents,
-                                contentDescription = null,
-                                tint = Color(0xFFFDE047),
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = if (summary.goalReached) {
-                                    "Mission Reward Unlocked: ${summary.profile.rewardTitle}!"
-                                } else {
-                                    "${summary.pointsRemainingToGoal} ⭐ to unlock: ${summary.profile.rewardTitle}"
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color.White.copy(alpha = 0.95f)
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.EmojiEvents,
+                                    contentDescription = null,
+                                    tint = Color(0xFFFDE047),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = when {
+                                        currentRedemption != null ->
+                                            "Claimed: ${summary.profile.rewardTitle} ✅"
+                                        summary.goalReached ->
+                                            "Unlocked: ${summary.profile.rewardTitle}!"
+                                        else ->
+                                            "${summary.pointsRemainingToGoal} ⭐ to unlock: ${summary.profile.rewardTitle}"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White.copy(alpha = 0.95f)
+                                )
+                            }
+
+                            if (summary.goalReached && currentRedemption == null) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color(0xFFFDE047),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable(onClick = onRedeemReward)
+                                ) {
+                                    Text(
+                                        text = "🎁 Claim",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = Color(0xFF1E1B4B),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }

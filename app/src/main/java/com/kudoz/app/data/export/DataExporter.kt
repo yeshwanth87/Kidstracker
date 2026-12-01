@@ -7,6 +7,7 @@ import androidx.core.content.FileProvider
 import com.kudoz.app.data.model.BehaviorEntry
 import com.kudoz.app.data.model.BehaviorPreset
 import com.kudoz.app.data.model.KidProfile
+import com.kudoz.app.data.model.RewardRedemption
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -18,7 +19,8 @@ import java.util.Locale
 data class KudozBackupData(
     val profiles: List<KidProfile>,
     val entries: List<BehaviorEntry>,
-    val presets: List<BehaviorPreset>
+    val presets: List<BehaviorPreset>,
+    val redemptions: List<RewardRedemption> = emptyList()
 )
 
 object DataExporter {
@@ -55,10 +57,11 @@ object DataExporter {
     fun buildBackupJson(
         profiles: List<KidProfile>,
         entries: List<BehaviorEntry>,
-        presets: List<BehaviorPreset>
+        presets: List<BehaviorPreset>,
+        redemptions: List<RewardRedemption> = emptyList()
     ): String {
         val root = JSONObject()
-        root.put("schemaVersion", 1)
+        root.put("schemaVersion", 2)
         root.put("exportedAt", System.currentTimeMillis())
 
         val profilesArray = JSONArray()
@@ -104,6 +107,22 @@ object DataExporter {
             )
         }
         root.put("presets", presetsArray)
+
+        val redemptionsArray = JSONArray()
+        redemptions.forEach { r ->
+            redemptionsArray.put(
+                JSONObject().apply {
+                    put("id", r.id)
+                    put("profileId", r.profileId)
+                    put("yearMonth", r.yearMonth)
+                    put("rewardTitle", r.rewardTitle)
+                    put("starsTarget", r.starsTarget)
+                    put("starsAchieved", r.starsAchieved)
+                    put("redeemedAt", r.redeemedAt)
+                }
+            )
+        }
+        root.put("redemptions", redemptionsArray)
 
         return root.toString(2)
     }
@@ -158,7 +177,29 @@ object DataExporter {
             )
         }
 
-        return KudozBackupData(profiles = profiles, entries = entries, presets = presets)
+        val redemptions = mutableListOf<RewardRedemption>()
+        val redemptionsArray = root.optJSONArray("redemptions") ?: JSONArray()
+        for (i in 0 until redemptionsArray.length()) {
+            val obj = redemptionsArray.getJSONObject(i)
+            redemptions.add(
+                RewardRedemption(
+                    id = obj.optLong("id", 0L),
+                    profileId = obj.getLong("profileId"),
+                    yearMonth = obj.getString("yearMonth"),
+                    rewardTitle = obj.getString("rewardTitle"),
+                    starsTarget = obj.optInt("starsTarget", 100),
+                    starsAchieved = obj.optInt("starsAchieved", 100),
+                    redeemedAt = obj.optLong("redeemedAt", System.currentTimeMillis())
+                )
+            )
+        }
+
+        return KudozBackupData(
+            profiles = profiles,
+            entries = entries,
+            presets = presets,
+            redemptions = redemptions
+        )
     }
 
     fun shareExportFile(

@@ -10,6 +10,7 @@ import com.kudoz.app.data.export.KudozBackupData
 import com.kudoz.app.data.model.BehaviorEntry
 import com.kudoz.app.data.model.BehaviorPreset
 import com.kudoz.app.data.model.KidProfile
+import com.kudoz.app.data.model.RewardRedemption
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -136,6 +137,27 @@ class CloudSyncManager {
                     }
             )
 
+            // Best-effort sync for redemptions (safe if older Firestore rules are still deployed)
+            runCatching {
+                syncSubcollection(
+                    parentDoc = userDoc,
+                    subcollectionName = "redemptions",
+                    desiredDocs = backup.redemptions
+                        .filter { it.rewardTitle.isNotBlank() }
+                        .associate { r ->
+                            r.id.toString() to mapOf(
+                                "id" to r.id,
+                                "profileId" to r.profileId,
+                                "yearMonth" to r.yearMonth.take(7),
+                                "rewardTitle" to r.rewardTitle.trim().take(120),
+                                "starsTarget" to r.starsTarget.coerceIn(1, 100_000),
+                                "starsAchieved" to r.starsAchieved.coerceIn(-100_000, 1_000_000),
+                                "redeemedAt" to r.redeemedAt.coerceAtLeast(0L)
+                            )
+                        }
+                )
+            }
+
             _accountState.value = _accountState.value.copy(
                 isSyncing = false,
                 lastSyncMillis = System.currentTimeMillis()
@@ -196,11 +218,30 @@ class CloudSyncManager {
                 )
             }
 
+            val redemptions = runCatching {
+                val redemptionsSnap = userDoc.collection("redemptions").get().await()
+                redemptionsSnap.documents.mapNotNull { doc ->
+                    val id = doc.getLong("id") ?: return@mapNotNull null
+                    val profileId = doc.getLong("profileId") ?: return@mapNotNull null
+                    val yearMonth = doc.getString("yearMonth") ?: return@mapNotNull null
+                    val rewardTitle = doc.getString("rewardTitle") ?: return@mapNotNull null
+                    RewardRedemption(
+                        id = id,
+                        profileId = profileId,
+                        yearMonth = yearMonth,
+                        rewardTitle = rewardTitle,
+                        starsTarget = (doc.getLong("starsTarget") ?: 100L).toInt(),
+                        starsAchieved = (doc.getLong("starsAchieved") ?: 100L).toInt(),
+                        redeemedAt = doc.getLong("redeemedAt") ?: System.currentTimeMillis()
+                    )
+                }
+            }.getOrDefault(emptyList())
+
             _accountState.value = _accountState.value.copy(
                 isSyncing = false,
                 lastSyncMillis = System.currentTimeMillis()
             )
-            KudozBackupData(profiles = profiles, entries = entries, presets = presets)
+            KudozBackupData(profiles = profiles, entries = entries, presets = presets, redemptions = redemptions)
         } catch (t: Throwable) {
             _accountState.value = _accountState.value.copy(isSyncing = false)
             throw t
@@ -213,6 +254,7 @@ class CloudSyncManager {
 
         _accountState.value = _accountState.value.copy(isSyncing = true)
         try {
+            runCatching { deleteAllInSubcollection(userDoc, "redemptions") }
             deleteAllInSubcollection(userDoc, "entries")
             deleteAllInSubcollection(userDoc, "profiles")
             deleteAllInSubcollection(userDoc, "presets")

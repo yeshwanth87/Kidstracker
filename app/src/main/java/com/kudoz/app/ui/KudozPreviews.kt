@@ -8,6 +8,8 @@ import com.kudoz.app.data.model.ConstellationCatalog
 import com.kudoz.app.data.model.DefaultPresets
 import com.kudoz.app.data.model.KidProfile
 import com.kudoz.app.data.model.MonthlySummary
+import com.kudoz.app.data.model.RewardRedemption
+import com.kudoz.app.data.model.StreakCalculator
 import com.kudoz.app.ui.components.MilestoneUnlockedDialog
 import com.kudoz.app.ui.components.StargazerAtlasDialog
 import com.kudoz.app.ui.screens.HomeScreen
@@ -89,6 +91,17 @@ private fun samplePreviewState(): KudozUiState {
         reportMonthSummary = summary,
         profileNetScoresThisMonth = mapOf(1L to summary.netScore, 2L to 65),
         presets = DefaultPresets.initialList,
+        streakSummary = StreakCalculator.calculate(entries),
+        redemptions = listOf(
+            RewardRedemption(
+                id = 1L,
+                profileId = 1L,
+                yearMonth = currentMonth.minusMonths(1).toString(),
+                rewardTitle = "Ice Cream Sundae Party",
+                starsTarget = 100,
+                starsAchieved = 115
+            )
+        ),
         isParentPinEnabled = true,
         isParentUnlocked = true,
         cloudAccount = CloudAccountState(

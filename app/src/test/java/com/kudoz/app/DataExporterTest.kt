@@ -4,6 +4,7 @@ import com.kudoz.app.data.export.DataExporter
 import com.kudoz.app.data.model.BehaviorEntry
 import com.kudoz.app.data.model.BehaviorPreset
 import com.kudoz.app.data.model.KidProfile
+import com.kudoz.app.data.model.RewardRedemption
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -51,8 +52,18 @@ class DataExporterTest {
         val presets = listOf(
             BehaviorPreset(id = 2L, title = "Reading", defaultPoints = 10, emoji = "📖")
         )
+        val redemptions = listOf(
+            RewardRedemption(
+                id = 3L,
+                profileId = 1L,
+                yearMonth = "2026-11",
+                rewardTitle = "Park Trip",
+                starsTarget = 120,
+                starsAchieved = 135
+            )
+        )
 
-        val json = DataExporter.buildBackupJson(profiles, entries, presets)
+        val json = DataExporter.buildBackupJson(profiles, entries, presets, redemptions)
         val parsed = DataExporter.parseBackupJson(json)
 
         assertEquals(1, parsed.profiles.size)
@@ -62,5 +73,8 @@ class DataExporterTest {
         assertEquals("Spotless!", parsed.entries.first().notes)
         assertEquals(1, parsed.presets.size)
         assertEquals("Reading", parsed.presets.first().title)
+        assertEquals(1, parsed.redemptions.size)
+        assertEquals("2026-11", parsed.redemptions.first().yearMonth)
+        assertEquals(135, parsed.redemptions.first().starsAchieved)
     }
 }

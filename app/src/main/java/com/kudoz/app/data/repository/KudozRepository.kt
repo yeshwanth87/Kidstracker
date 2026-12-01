@@ -6,6 +6,7 @@ import com.kudoz.app.data.model.BehaviorEntry
 import com.kudoz.app.data.model.BehaviorPreset
 import com.kudoz.app.data.model.DefaultPresets
 import com.kudoz.app.data.model.KidProfile
+import com.kudoz.app.data.model.RewardRedemption
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -66,11 +67,23 @@ class KudozRepository(private val dao: KudozDao) {
         return dao.getAllEntriesInRange(start, end)
     }
 
+    fun getAllEntriesForProfile(profileId: Long): Flow<List<BehaviorEntry>> =
+        dao.getAllEntriesForProfile(profileId)
+
+    suspend fun getEntriesForMonthOnce(profileId: Long, yearMonth: YearMonth): List<BehaviorEntry> {
+        val (start, end) = yearMonth.toEpochRange()
+        return dao.getEntriesForProfileInRangeOnce(profileId, start, end)
+    }
+
+    fun getRedemptionsForProfile(profileId: Long): Flow<List<RewardRedemption>> =
+        dao.getRedemptionsForProfile(profileId)
+
     suspend fun getBackupSnapshot(): KudozBackupData {
         return KudozBackupData(
             profiles = dao.getAllProfilesOnce(),
             entries = dao.getAllEntriesOnce(),
             presets = dao.getAllPresetsOnce(),
+            redemptions = dao.getAllRedemptionsOnce()
         )
     }
 
@@ -79,6 +92,7 @@ class KudozRepository(private val dao: KudozDao) {
             profiles = backup.profiles,
             entries = backup.entries,
             presets = backup.presets,
+            redemptions = backup.redemptions
         )
     }
 
@@ -92,6 +106,9 @@ class KudozRepository(private val dao: KudozDao) {
 
     suspend fun addPreset(preset: BehaviorPreset): Long = dao.insertPreset(preset)
     suspend fun deletePreset(preset: BehaviorPreset) = dao.deletePreset(preset)
+
+    suspend fun addRedemption(redemption: RewardRedemption): Long = dao.insertRedemption(redemption)
+    suspend fun deleteRedemption(redemption: RewardRedemption) = dao.deleteRedemption(redemption)
 
     private fun YearMonth.toEpochRange(): Pair<Long, Long> {
         val zone = ZoneId.systemDefault()

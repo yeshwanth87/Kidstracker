@@ -6,11 +6,18 @@ import androidx.lifecycle.viewModelScope
 import com.kudoz.app.data.cloud.CloudAccountState
 import com.kudoz.app.data.cloud.CloudSyncManager
 import com.kudoz.app.data.export.DataExporter
+import com.kudoz.app.data.local.AppPreferences
 import com.kudoz.app.data.local.PinPreferences
+import com.kudoz.app.data.local.ThemeMode
 import com.kudoz.app.data.model.BehaviorEntry
 import com.kudoz.app.data.model.BehaviorPreset
+import com.kudoz.app.data.model.Constellation
+import com.kudoz.app.data.model.ConstellationCatalog
 import com.kudoz.app.data.model.KidProfile
 import com.kudoz.app.data.model.MonthlySummary
+import com.kudoz.app.data.model.RewardRedemption
+import com.kudoz.app.data.model.StreakCalculator
+import com.kudoz.app.data.model.StreakSummary
 import com.kudoz.app.data.repository.KudozRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,11 +28,18 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.time.YearMonth
+import java.time.ZoneId
 
 enum class EntryFilter {
     ALL, GOOD, UNWANTED
 }
+
+data class CelebrationMilestone(
+    val constellation: Constellation,
+    val score: Int
+)
 
 data class KudozUiState(
     val profiles: List<KidProfile> = emptyList(),
@@ -37,6 +51,11 @@ data class KudozUiState(
     val profileNetScoresThisMonth: Map<Long, Int> = emptyMap(),
     val presets: List<BehaviorPreset> = emptyList(),
     val homeFilter: EntryFilter = EntryFilter.ALL,
+    val streakSummary: StreakSummary = StreakSummary(),
+    val redemptions: List<RewardRedemption> = emptyList(),
+    val celebrationMilestone: CelebrationMilestone? = null,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val isReminderEnabled: Boolean = false,
     val isParentPinEnabled: Boolean = false,
     val isParentUnlocked: Boolean = true,
     val cloudAccount: CloudAccountState = CloudAccountState(),
@@ -51,12 +70,27 @@ data class KudozUiState(
                 EntryFilter.UNWANTED -> all.filter { it.points < 0 }
             }
         }
+
+    val currentMonthRedemption: RewardRedemption?
+        get() {
+            val pid = selectedProfile?.id ?: return null
+            val ymKey = currentMonth.toString()
+            return redemptions.find { it.profileId == pid && it.yearMonth == ymKey }
+        }
+
+    val reportMonthRedemption: RewardRedemption?
+        get() {
+            val pid = selectedProfile?.id ?: return null
+            val ymKey = reportMonth.toString()
+            return redemptions.find { it.profileId == pid && it.yearMonth == ymKey }
+        }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class KudozViewModel(
     private val repository: KudozRepository,
     private val pinPreferences: PinPreferences,
+    private val appPreferences: AppPreferences,
     private val cloudSyncManager: CloudSyncManager
 ) : ViewModel() {
 
@@ -65,6 +99,7 @@ class KudozViewModel(
     private val selectedProfileIdFlow = MutableStateFlow<Long?>(null)
     private val homeFilterFlow = MutableStateFlow(EntryFilter.ALL)
     private val sessionUnlockedFlow = MutableStateFlow(!pinPreferences.isPinEnabled.value)
+    private val celebrationMilestoneFlow = MutableStateFlow<CelebrationMilestone?>(null)
 
     init {
         viewModelScope.launch {
@@ -102,11 +137,29 @@ class KudozViewModel(
         repository.getAllEntriesForMonth(month)
     }
 
+    private val allSelectedProfileEntriesFlow = selectedProfileFlow.flatMapLatest { profile ->
+        if (profile == null) flowOf(emptyList())
+        else repository.getAllEntriesForProfile(profile.id)
+    }
+
+    private val redemptionsForProfileFlow = selectedProfileFlow.flatMapLatest { profile ->
+        if (profile == null) flowOf(emptyList())
+        else repository.getRedemptionsForProfile(profile.id)
+    }
+
     private val lockStateFlow = combine(
         pinPreferences.isPinEnabled,
         sessionUnlockedFlow
     ) { enabled, unlocked ->
         enabled to (!enabled || unlocked)
+    }
+
+    private val settingsAndCelebrationFlow = combine(
+        appPreferences.themeMode,
+        appPreferences.isReminderEnabled,
+        celebrationMilestoneFlow
+    ) { themeMode, reminderEnabled, celebration ->
+        Triple(themeMode, reminderEnabled, celebration)
     }
 
     val uiState: StateFlow<KudozUiState> = combine(
@@ -127,12 +180,26 @@ class KudozViewModel(
         ) { currentMonth, reportMonth, currentEntries, reportEntries, allCurrentEntries ->
             Quintuple(currentMonth, reportMonth, currentEntries, reportEntries, allCurrentEntries)
         },
-        lockStateFlow,
-        cloudSyncManager.accountState
-    ) { left, right, lockState, cloudAccount ->
+        combine(
+            allSelectedProfileEntriesFlow,
+            redemptionsForProfileFlow
+        ) { allEntries, redemptions ->
+            StreakCalculator.calculate(allEntries) to redemptions
+        },
+        combine(
+            lockStateFlow,
+            cloudSyncManager.accountState,
+            settingsAndCelebrationFlow
+        ) { lockState, cloudAccount, settings ->
+            Triple(lockState, cloudAccount, settings)
+        }
+    ) { left, right, progress, meta ->
         val (profiles, selected, presets, filter) = left
         val (currentMonth, reportMonth, currentEntries, reportEntries, allCurrentEntries) = right
+        val (streakSummary, redemptions) = progress
+        val (lockState, cloudAccount, settings) = meta
         val (isPinEnabled, isUnlocked) = lockState
+        val (themeMode, reminderEnabled, celebration) = settings
 
         val scoresMap = allCurrentEntries
             .groupBy { it.profileId }
@@ -148,6 +215,11 @@ class KudozViewModel(
             profileNetScoresThisMonth = scoresMap,
             presets = presets,
             homeFilter = filter,
+            streakSummary = streakSummary,
+            redemptions = redemptions,
+            celebrationMilestone = celebration,
+            themeMode = themeMode,
+            isReminderEnabled = reminderEnabled,
             isParentPinEnabled = isPinEnabled,
             isParentUnlocked = isUnlocked,
             cloudAccount = cloudAccount,
@@ -157,11 +229,26 @@ class KudozViewModel(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = KudozUiState(
+            themeMode = appPreferences.themeMode.value,
+            isReminderEnabled = appPreferences.isReminderEnabled.value,
             isParentPinEnabled = pinPreferences.isPinEnabled.value,
             isParentUnlocked = !pinPreferences.isPinEnabled.value,
             cloudAccount = cloudSyncManager.accountState.value
         )
     )
+
+    // --- Theme, Reminder & Celebration Controls ---
+    fun setThemeMode(mode: ThemeMode) {
+        appPreferences.setThemeMode(mode)
+    }
+
+    fun setReminderEnabled(enabled: Boolean) {
+        appPreferences.setReminderEnabled(enabled)
+    }
+
+    fun dismissCelebration() {
+        celebrationMilestoneFlow.value = null
+    }
 
     // --- Parent PIN Controls ---
     fun setParentPin(pin: String) {
@@ -301,7 +388,12 @@ class KudozViewModel(
 
     suspend fun buildJsonBackup(): String {
         val snapshot = repository.getBackupSnapshot()
-        return DataExporter.buildBackupJson(snapshot.profiles, snapshot.entries, snapshot.presets)
+        return DataExporter.buildBackupJson(
+            profiles = snapshot.profiles,
+            entries = snapshot.entries,
+            presets = snapshot.presets,
+            redemptions = snapshot.redemptions
+        )
     }
 
     fun importBackupJson(jsonString: String, onComplete: (Result<String>) -> Unit) {
@@ -393,6 +485,13 @@ class KudozViewModel(
         val trimmedTitle = title.trim()
         if (trimmedTitle.isEmpty() || points == 0) return
         viewModelScope.launch {
+            val entryMonth = YearMonth.from(
+                Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
+            )
+            val oldNetScore = if (points > 0) {
+                repository.getEntriesForMonthOnce(profileId, entryMonth).sumOf { it.points }
+            } else 0
+
             repository.addEntry(
                 BehaviorEntry(
                     profileId = profileId,
@@ -402,6 +501,17 @@ class KudozViewModel(
                     timestamp = timestamp
                 )
             )
+
+            if (points > 0) {
+                val newNetScore = oldNetScore + points
+                val newlyUnlocked = ConstellationCatalog
+                    .getConstellationsForMonth(entryMonth.monthValue)
+                    .filter { it.requiredStars in (oldNetScore + 1)..newNetScore }
+                    .maxByOrNull { it.requiredStars }
+                if (newlyUnlocked != null) {
+                    celebrationMilestoneFlow.value = CelebrationMilestone(newlyUnlocked, newNetScore)
+                }
+            }
             triggerAutoCloudSync()
         }
     }
@@ -409,12 +519,59 @@ class KudozViewModel(
     fun updateEntry(entry: BehaviorEntry) {
         if (entry.title.trim().isEmpty() || entry.points == 0) return
         viewModelScope.launch {
+            val entryMonth = YearMonth.from(
+                Instant.ofEpochMilli(entry.timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
+            )
+            val beforeEntries = repository.getEntriesForMonthOnce(entry.profileId, entryMonth)
+            val oldNetScore = beforeEntries.sumOf { it.points }
+
             repository.updateEntry(
                 entry.copy(
                     title = entry.title.trim(),
                     notes = entry.notes.trim()
                 )
             )
+
+            val afterEntries = repository.getEntriesForMonthOnce(entry.profileId, entryMonth)
+            val newNetScore = afterEntries.sumOf { it.points }
+            if (newNetScore > oldNetScore) {
+                val newlyUnlocked = ConstellationCatalog
+                    .getConstellationsForMonth(entryMonth.monthValue)
+                    .filter { it.requiredStars in (oldNetScore + 1)..newNetScore }
+                    .maxByOrNull { it.requiredStars }
+                if (newlyUnlocked != null) {
+                    celebrationMilestoneFlow.value = CelebrationMilestone(newlyUnlocked, newNetScore)
+                }
+            }
+            triggerAutoCloudSync()
+        }
+    }
+
+    fun redeemMonthReward(summary: MonthlySummary) {
+        val rewardTitle = summary.profile.rewardTitle.trim()
+        if (rewardTitle.isEmpty() || !summary.goalReached) return
+        val ymKey = summary.yearMonth.toString()
+        val alreadyRedeemed = uiState.value.redemptions.any {
+            it.profileId == summary.profile.id && it.yearMonth == ymKey
+        }
+        if (alreadyRedeemed) return
+        viewModelScope.launch {
+            repository.addRedemption(
+                RewardRedemption(
+                    profileId = summary.profile.id,
+                    yearMonth = ymKey,
+                    rewardTitle = rewardTitle,
+                    starsTarget = summary.profile.monthlyGoal,
+                    starsAchieved = summary.netScore
+                )
+            )
+            triggerAutoCloudSync()
+        }
+    }
+
+    fun deleteRedemption(redemption: RewardRedemption) {
+        viewModelScope.launch {
+            repository.deleteRedemption(redemption)
             triggerAutoCloudSync()
         }
     }
@@ -454,11 +611,12 @@ class KudozViewModel(
     class Factory(
         private val repository: KudozRepository,
         private val pinPreferences: PinPreferences,
+        private val appPreferences: AppPreferences,
         private val cloudSyncManager: CloudSyncManager
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return KudozViewModel(repository, pinPreferences, cloudSyncManager) as T
+            return KudozViewModel(repository, pinPreferences, appPreferences, cloudSyncManager) as T
         }
     }
 }
