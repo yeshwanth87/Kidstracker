@@ -1,0 +1,19 @@
+{
+  "name": "Kudoz — Kids Behavior & Star Tracker",
+  "short_name": "Kudoz",
+  "description": "Award Stars for great daily habits, track Zaps with notes, and unlock 88 Constellations every month.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0F172A",
+  "theme_color": "#4F46E5",
+  "icons": [
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

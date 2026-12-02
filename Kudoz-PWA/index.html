@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#4F46E5" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0F172A" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Kudoz">
+  <title>Kudoz — Kids Star Tracker</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="./icons/icon-512.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="top-bar">
+      <div class="top-bar-spacer"></div>
+      <div class="brand-title">
+        <span aria-hidden="true">🌟</span>
+        <span>Kudoz</span>
+      </div>
+      <div class="top-bar-actions">
+        <button id="lock-pill-btn" type="button" class="lock-pill" hidden></button>
+      </div>
+    </header>
+
+    <main id="main-content" class="main-content" aria-live="polite"></main>
+
+    <nav class="bottom-nav" aria-label="Main navigation">
+      <button type="button" class="nav-btn is-active" data-tab="home">
+        <span class="nav-icon" aria-hidden="true">🏠</span>
+        <span class="nav-label">Home</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="mission">
+        <span class="nav-icon" aria-hidden="true">🏆</span>
+        <span class="nav-label">Mission</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="profiles">
+        <span class="nav-icon" aria-hidden="true">😊</span>
+        <span class="nav-label">Profiles</span>
+      </button>
+    </nav>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <!-- Hidden file input for JSON Backup Restore -->
+  <input id="json-import-input" type="file" accept=".json,application/json,text/plain" hidden>
+
+  <!-- Entry Add/Edit Dialog -->
+  <dialog id="entry-dialog" class="modal-sheet" closedby="any" aria-labelledby="entry-dialog-title">
+    <form id="entry-form" class="dialog-content">
+      <div class="dialog-header">
+        <h1 id="entry-dialog-title">Log Behavior</h1>
+        <button type="button" id="entry-cancel-x" class="icon-btn" aria-label="Close dialog">✕</button>
+      </div>
+
+      <div class="segmented-control" role="group" aria-label="Behavior type">
+        <button type="button" id="entry-type-good" class="seg-btn is-active-good">⭐ Earn Stars (+)</button>
+        <button type="button" id="entry-type-zap" class="seg-btn">⚡ Log Zap (-)</button>
+      </div>
+
+      <div id="entry-presets-section" class="field-group">
+        <span id="entry-presets-label" class="field-label">Quick Star Missions</span>
+        <div id="entry-presets-chips" class="chip-wrap"></div>
+      </div>
+
+      <label class="field-group">
+        <span id="entry-title-label" class="field-label">What earned Stars today?</span>
+        <input id="entry-title-input" type="text" maxlength="120" required autofocus placeholder="e.g., Finished homework early">
+      </label>
+
+      <div class="field-group">
+        <span id="entry-points-label" class="field-label">Stars to Award ⭐</span>
+        <div id="entry-quick-points" class="quick-points-row"></div>
+        <div class="prefix-input">
+          <span id="entry-points-prefix" class="prefix-sign">+</span>
+          <input id="entry-points-input" type="number" inputmode="numeric" min="1" max="1000" required value="10">
+        </div>
+      </div>
+
+      <label class="field-group">
+        <span class="field-label">Notes / Context</span>
+        <textarea id="entry-notes-input" rows="2" maxlength="1000" placeholder="Add helpful context or celebration notes..."></textarea>
+      </label>
+
+      <label class="field-row">
+        <span class="field-label">Entry Date</span>
+        <input id="entry-date-input" type="date" required>
+      </label>
+
+      <button id="entry-save-btn" type="submit" class="btn-primary full-width">Award +10 ⭐</button>
+    </form>
+  </dialog>
+
+  <!-- Profile Add/Edit Dialog -->
+  <dialog id="profile-dialog" class="modal-sheet" closedby="any" aria-labelledby="profile-dialog-title">
+    <form id="profile-form" class="dialog-content">
+      <div class="dialog-header">
+        <div class="dialog-title-row">
+          <span id="profile-preview-avatar" class="avatar-circle sm">🦁</span>
+          <h1 id="profile-dialog-title">Add Child Profile</h1>
+        </div>
+        <button type="button" id="profile-cancel-x" class="icon-btn" aria-label="Close dialog">✕</button>
+      </div>
+
+      <label class="field-group">
+        <span class="field-label">Child's Name</span>
+        <input id="profile-name-input" type="text" maxlength="80" required autofocus placeholder="e.g., Maya, Leo">
+      </label>
+
+      <div class="field-group">
+        <span class="field-label">Choose Avatar</span>
+        <div id="profile-avatar-grid" class="avatar-grid"></div>
+      </div>
+
+      <div class="field-group">
+        <span class="field-label">Theme Color</span>
+        <div id="profile-color-grid" class="color-grid"></div>
+      </div>
+
+      <label class="field-group">
+        <span class="field-label">Monthly Star Goal ⭐</span>
+        <input id="profile-goal-input" type="number" inputmode="numeric" min="10" max="100000" required value="100">
+        <span class="field-hint">Target cumulative Stars to complete the Monthly Mission (min 10)</span>
+      </label>
+
+      <label class="field-group">
+        <span class="field-label">Monthly Mission Reward (Optional)</span>
+        <input id="profile-reward-input" type="text" maxlength="120" placeholder="e.g., Family Movie Night, New Book">
+      </label>
+
+      <div class="dialog-actions">
+        <button type="button" id="profile-cancel-btn" class="btn-text">Cancel</button>
+        <button type="submit" id="profile-save-btn" class="btn-primary">Create Profile</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Preset Manager Dialog -->
+  <dialog id="presets-dialog" class="modal-sheet" closedby="any" aria-labelledby="presets-dialog-title">
+    <div class="dialog-content">
+      <div class="dialog-header">
+        <h1 id="presets-dialog-title">Manage Star &amp; Zap Presets</h1>
+        <button type="button" id="presets-close-btn" class="btn-text">Done</button>
+      </div>
+
+      <form id="preset-add-form" class="stack-sm">
+        <div class="chip-row">
+          <button type="button" id="preset-type-good" class="filter-chip is-selected">⭐ Star (+)</button>
+          <button type="button" id="preset-type-zap" class="filter-chip">⚡ Zap (-)</button>
+        </div>
+        <div class="row-gap">
+          <input id="preset-title-input" type="text" maxlength="120" required autofocus placeholder="Habit Name" class="flex-2">
+          <input id="preset-points-input" type="number" inputmode="numeric" min="1" max="1000" required value="10" class="flex-1">
+        </div>
+        <button type="submit" class="btn-primary full-width">+ Add Quick Preset</button>
+      </form>
+
+      <hr class="divider">
+      <div id="presets-manage-list" class="preset-manage-list"></div>
+    </div>
+  </dialog>
+
+  <!-- Parent PIN Pad Dialog -->
+  <dialog id="pin-dialog" class="modal-sheet" closedby="any" aria-labelledby="pin-dialog-title">
+    <div class="dialog-content center-text">
+      <div class="pin-lock-icon" aria-hidden="true">🔒</div>
+      <h1 id="pin-dialog-title">Parent PIN Required</h1>
+      <p id="pin-dialog-subtitle" class="muted-text">Enter your 4-digit Parent PIN to make changes.</p>
+
+      <div id="pin-dots" class="pin-dots" aria-label="PIN entry progress">
+        <span class="pin-dot"></span>
+        <span class="pin-dot"></span>
+        <span class="pin-dot"></span>
+        <span class="pin-dot"></span>
+      </div>
+
+      <p id="pin-error-msg" class="error-text" aria-live="assertive"></p>
+
+      <div id="pin-keypad" class="pin-keypad"></div>
+
+      <div class="dialog-actions center">
+        <button type="button" id="pin-cancel-btn" class="btn-text">Cancel</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Constellation Milestone Dialog -->
+  <dialog id="constellation-dialog" class="modal-sheet cosmic-dialog" closedby="any" aria-labelledby="constellation-dialog-title">
+    <div class="dialog-content center-text">
+      <div class="cosmic-tag">✨ CONSTELLATION MILESTONE</div>
+      <div class="cosmic-orb">
+        <span id="constellation-emoji" class="cosmic-emoji">🏹</span>
+      </div>
+      <h1 id="constellation-dialog-title" class="cosmic-title">Orion</h1>
+      <p id="constellation-subtitle" class="cosmic-subtitle">The Great Hunter • Month 1</p>
+      <p id="constellation-meta" class="cosmic-meta"></p>
+
+      <div class="cosmic-card">
+        <h2>🔭 Space Briefing</h2>
+        <p id="constellation-briefing"></p>
+      </div>
+
+      <div class="cosmic-card lesson">
+        <h2>💡 Cosmic Life Lesson</h2>
+        <p id="constellation-lesson"></p>
+      </div>
+
+      <button type="button" id="constellation-close-btn" class="btn-amber full-width">Keep Shining! ⭐</button>
+    </div>
+  </dialog>
+
+  <!-- 88 Stargazer Atlas Dialog -->
+  <dialog id="atlas-dialog" class="modal-sheet atlas-dialog" closedby="any" aria-labelledby="atlas-dialog-title">
+    <div class="dialog-content">
+      <div class="dialog-header">
+        <div>
+          <h1 id="atlas-dialog-title">🔭 88 Stargazer Atlas</h1>
+          <p class="muted-text small">88 Constellations Across 12 Months</p>
+        </div>
+        <button type="button" id="atlas-close-btn" class="icon-btn" aria-label="Close Atlas">✕</button>
+      </div>
+
+      <div id="atlas-month-chips" class="h-scroll"></div>
+      <div id="atlas-banner" class="atlas-banner"></div>
+      <div id="atlas-list" class="atlas-list"></div>
+    </div>
+  </dialog>
+
+  <!-- Link Cloud Email / Sign In Dialog -->
+  <dialog id="account-dialog" class="modal-sheet" closedby="any" aria-labelledby="account-dialog-title">
+    <form id="account-form" class="dialog-content">
+      <div class="dialog-header">
+        <h1 id="account-dialog-title">Link Parent Email</h1>
+        <button type="button" id="account-cancel-x" class="icon-btn" aria-label="Close dialog">✕</button>
+      </div>
+
+      <div class="chip-row">
+        <button type="button" id="account-mode-signup" class="filter-chip is-selected">Create Account</button>
+        <button type="button" id="account-mode-signin" class="filter-chip">Sign In</button>
+      </div>
+
+      <p id="account-mode-desc" class="muted-text small">Back up your kids' Stars, Zaps &amp; notes securely and sync across phones.</p>
+
+      <label class="field-group">
+        <span class="field-label">Parent Email</span>
+        <input id="account-email-input" type="email" autocomplete="email" required autofocus placeholder="parent@example.com">
+      </label>
+
+      <label class="field-group">
+        <span class="field-label">Password (min 6 characters)</span>
+        <input id="account-password-input" type="password" minlength="6" autocomplete="current-password" required>
+      </label>
+
+      <button type="button" id="account-forgot-btn" class="btn-text align-start" hidden>Forgot password? Send reset email</button>
+
+      <p id="account-error-msg" class="error-text" hidden></p>
+      <p id="account-info-msg" class="info-text" hidden></p>
+
+      <div id="firebase-web-config-box" class="config-box" hidden>
+        <p class="field-label">One-Time Firebase Web Config (optional)</p>
+        <p class="muted-text small">Paste your Firebase Web App <code>apiKey</code> and <code>appId</code> from Firebase Console (Project: <code>kudoz-kids-20261118</code>) if not saved yet.</p>
+        <input id="fb-apikey-input" type="text" placeholder="Web apiKey (e.g. AIzaSy...)">
+        <input id="fb-appid-input" type="text" placeholder="Web appId (e.g. 1:525788262045:web:...)">
+      </div>
+
+      <div class="dialog-actions">
+        <button type="button" id="account-cancel-btn" class="btn-text">Cancel</button>
+        <button type="submit" id="account-submit-btn" class="btn-primary">Link &amp; Sync</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Confirmation Dialog -->
+  <dialog id="confirm-dialog" class="modal-sheet" closedby="any" aria-labelledby="confirm-dialog-title">
+    <form method="dialog" class="dialog-content">
+      <h1 id="confirm-dialog-title">Confirm</h1>
+      <p id="confirm-dialog-message" class="muted-text"></p>
+      <div class="dialog-actions">
+        <button type="submit" value="cancel" autofocus class="btn-text">Cancel</button>
+        <button type="submit" value="confirm" id="confirm-dialog-yes" class="btn-danger">Delete</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
