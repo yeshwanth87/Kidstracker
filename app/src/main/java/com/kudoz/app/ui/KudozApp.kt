@@ -773,7 +773,7 @@ fun KudozApp(viewModel: KudozViewModel) {
                         runCatching {
                             val intent = Intent(
                                 Intent.ACTION_VIEW,
-                                Uri.parse("https://yeshwanth87.github.io/Kidstracker/")
+                                Uri.parse("https://gist.github.com/yeshwanth87/d8bdeac53995536c999ae4e352bd157e")
                             )
                             context.startActivity(intent)
                         }.onFailure {
