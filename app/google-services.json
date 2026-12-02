@@ -7,6 +7,25 @@
   "client": [
     {
       "client_info": {
+        "mobilesdk_app_id": "1:525788262045:android:23619be26405c013e0ae74",
+        "android_client_info": {
+          "package_name": "app.kudoz.kidstracker"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCh2hukoyLREh3mgUKv4DWCwr5Zkx9yAeo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
         "mobilesdk_app_id": "1:525788262045:android:ea0748cc5e5ea7bee0ae74",
         "android_client_info": {
           "package_name": "com.kudoz.app"
