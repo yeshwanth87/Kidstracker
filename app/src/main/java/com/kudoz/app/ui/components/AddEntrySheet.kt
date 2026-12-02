@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
@@ -76,6 +77,8 @@ fun AddEntrySheet(
     initialIsPositive: Boolean,
     presets: List<BehaviorPreset>,
     editingEntry: BehaviorEntry? = null,
+    onManagePresetsClick: (() -> Unit)? = null,
+    onUpdatePresetPoints: ((BehaviorPreset, Int) -> Unit)? = null,
     onDismiss: () -> Unit,
     onSave: (title: String, signedPoints: Int, notes: String, timestamp: Long) -> Unit
 ) {
@@ -98,6 +101,7 @@ fun AddEntrySheet(
     var selectedTimestamp by remember {
         mutableLongStateOf(editingEntry?.timestamp ?: System.currentTimeMillis())
     }
+    var selectedPresetId by remember { mutableStateOf<Long?>(null) }
     var showDatePicker by remember { mutableStateOf(false) }
 
     val matchingPresets = remember(presets, isPositive) {
@@ -168,13 +172,30 @@ fun AddEntrySheet(
             }
 
             // Quick Presets
-            if (matchingPresets.isNotEmpty()) {
+            if (matchingPresets.isNotEmpty() || onManagePresetsClick != null) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = if (isPositive) "Quick Star Missions" else "Common Zaps to Avoid",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isPositive) "Quick Star Missions" else "Common Zaps to Avoid",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (onManagePresetsClick != null) {
+                            TextButton(onClick = onManagePresetsClick) {
+                                Icon(
+                                    imageVector = Icons.Default.Tune,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text("Edit Stars")
+                            }
+                        }
+                    }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -186,6 +207,7 @@ fun AddEntrySheet(
                                 onClick = {
                                     title = preset.title
                                     pointsText = ptsAbs.toString()
+                                    selectedPresetId = preset.id
                                 },
                                 label = {
                                     Text("${preset.emoji} ${preset.title} ($unit)")
@@ -258,6 +280,19 @@ fun AddEntrySheet(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp)
                 )
+
+                val activePreset = selectedPresetId?.let { id ->
+                    matchingPresets.find { it.id == id && it.title.equals(title.trim(), ignoreCase = true) }
+                }
+                val newSignedPoints = if (isPositive) parsedPoints else -parsedPoints
+                if (activePreset != null && parsedPoints > 0 && activePreset.defaultPoints != newSignedPoints && onUpdatePresetPoints != null) {
+                    val unitLabel = if (isPositive) "+$parsedPoints ⭐" else "-$parsedPoints ⚡"
+                    TextButton(
+                        onClick = { onUpdatePresetPoints(activePreset, newSignedPoints) }
+                    ) {
+                        Text("Save $unitLabel as default for \"${activePreset.title}\"")
+                    }
+                }
             }
 
             // Notes Field (Key requirement!)

@@ -119,6 +119,9 @@ interface KudozDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPresets(presets: List<BehaviorPreset>)
 
+    @Update
+    suspend fun updatePreset(preset: BehaviorPreset)
+
     @Delete
     suspend fun deletePreset(preset: BehaviorPreset)
 

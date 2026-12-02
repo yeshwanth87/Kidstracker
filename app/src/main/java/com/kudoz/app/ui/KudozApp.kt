@@ -565,6 +565,20 @@ fun KudozApp(viewModel: KudozViewModel) {
             initialIsPositive = entryInitialPositive,
             presets = uiState.presets,
             editingEntry = editingEntry,
+            onManagePresetsClick = {
+                requireParentAccess {
+                    showPresetManager = true
+                }
+            },
+            onUpdatePresetPoints = { preset, newSignedPoints ->
+                requireParentAccess {
+                    viewModel.updatePreset(preset.copy(defaultPoints = newSignedPoints))
+                    val unit = if (newSignedPoints >= 0) "+$newSignedPoints ⭐" else "$newSignedPoints ⚡"
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar("Updated \"${preset.title}\" preset to $unit")
+                    }
+                }
+            },
             onDismiss = {
                 showEntrySheet = false
                 editingEntry = null
@@ -623,6 +637,13 @@ fun KudozApp(viewModel: KudozViewModel) {
             presets = uiState.presets,
             onDismiss = { showPresetManager = false },
             onAddPreset = viewModel::addPreset,
+            onUpdatePreset = { updated ->
+                viewModel.updatePreset(updated)
+                val unit = if (updated.defaultPoints >= 0) "+${updated.defaultPoints} ⭐" else "${updated.defaultPoints} ⚡"
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar("Updated \"${updated.title}\" ($unit)")
+                }
+            },
             onDeletePreset = viewModel::deletePreset
         )
     }

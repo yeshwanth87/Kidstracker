@@ -598,6 +598,21 @@ class KudozViewModel(
         }
     }
 
+    fun updatePreset(preset: BehaviorPreset) {
+        val trimmed = preset.title.trim()
+        if (trimmed.isEmpty() || preset.defaultPoints == 0) return
+        viewModelScope.launch {
+            repository.updatePreset(
+                preset.copy(
+                    title = trimmed,
+                    defaultPoints = preset.defaultPoints.coerceIn(-1000, 1000),
+                    emoji = preset.emoji.ifBlank { if (preset.defaultPoints > 0) "⭐" else "⚡" }
+                )
+            )
+            triggerAutoCloudSync()
+        }
+    }
+
     fun deletePreset(preset: BehaviorPreset) {
         viewModelScope.launch {
             repository.deletePreset(preset)

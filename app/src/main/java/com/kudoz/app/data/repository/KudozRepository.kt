@@ -105,6 +105,7 @@ class KudozRepository(private val dao: KudozDao) {
     suspend fun deleteEntry(entry: BehaviorEntry) = dao.deleteEntry(entry)
 
     suspend fun addPreset(preset: BehaviorPreset): Long = dao.insertPreset(preset)
+    suspend fun updatePreset(preset: BehaviorPreset) = dao.updatePreset(preset)
     suspend fun deletePreset(preset: BehaviorPreset) = dao.deletePreset(preset)
 
     suspend fun addRedemption(redemption: RewardRedemption): Long = dao.insertRedemption(redemption)
