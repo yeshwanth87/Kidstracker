@@ -53,15 +53,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kudoz.app.data.model.BehaviorEntry
-import com.kudoz.app.data.model.Constellation
+import com.kudoz.app.data.model.ExplorerMilestone
+import com.kudoz.app.data.model.ExplorerRealm
 import com.kudoz.app.data.model.HabitStat
 import com.kudoz.app.data.model.MonthlySummary
 import com.kudoz.app.data.model.RewardRedemption
 import com.kudoz.app.data.model.StreakSummary
 import com.kudoz.app.ui.components.BehaviorEntryCard
-import com.kudoz.app.ui.components.ConstellationStarMapCanvas
+import com.kudoz.app.ui.components.EditMilestoneDialog
+import com.kudoz.app.ui.components.ExplorerAtlasDialog
+import com.kudoz.app.ui.components.ExplorerMilestoneVisual
 import com.kudoz.app.ui.components.MilestoneUnlockedDialog
-import com.kudoz.app.ui.components.StargazerAtlasDialog
+import com.kudoz.app.ui.components.realmAccentColor
 import com.kudoz.app.ui.theme.GoodGreen
 import com.kudoz.app.ui.theme.GoodGreenSurface
 import com.kudoz.app.ui.theme.KudozAmber
@@ -87,6 +90,10 @@ fun MonthlyReportScreen(
     onDeleteEntry: (BehaviorEntry) -> Unit,
     onRedeemReward: (MonthlySummary) -> Unit = {},
     onDeleteRedemption: (RewardRedemption) -> Unit = {},
+    onSwitchRealm: (ExplorerRealm) -> Unit = {},
+    onSaveOverride: (milestoneId: String, name: String, emoji: String, requiredStars: Int, fact: String, lesson: String) -> Unit = { _, _, _, _, _, _ -> },
+    onResetOverride: (milestoneId: String) -> Unit = {},
+    onRequestParentAuth: (onAuthorized: () -> Unit) -> Unit = { it() },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -113,7 +120,8 @@ fun MonthlyReportScreen(
     val monthTitle = uiState.reportMonth.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()))
 
     var showAtlas by remember { mutableStateOf(false) }
-    var inspectingConstellation by remember { mutableStateOf<Constellation?>(null) }
+    var inspectingMilestone by remember { mutableStateOf<ExplorerMilestone?>(null) }
+    var editingMilestone by remember { mutableStateOf<ExplorerMilestone?>(null) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -205,12 +213,12 @@ fun MonthlyReportScreen(
             )
         }
 
-        // 88 Constellations Cosmic Voyage Card
+        // 88 Explorer Realm Voyage Card
         item {
             ConstellationVoyageCard(
                 summary = summary,
                 onOpenAtlas = { showAtlas = true },
-                onSelectConstellation = { inspectingConstellation = it },
+                onSelectMilestone = { inspectingMilestone = it },
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
         }
@@ -316,18 +324,47 @@ fun MonthlyReportScreen(
     }
 
     if (showAtlas) {
-        StargazerAtlasDialog(
+        ExplorerAtlasDialog(
             initialMonth = summary.yearMonth.monthValue,
             currentScoreThisMonth = summary.netScore,
+            activeRealm = summary.activeRealm,
+            ageGroup = summary.activeAgeGroup,
+            overrides = uiState.milestoneOverrides,
+            onSwitchRealm = onSwitchRealm,
+            onSaveOverride = onSaveOverride,
+            onResetOverride = onResetOverride,
+            onRequestParentAuth = onRequestParentAuth,
             onDismiss = { showAtlas = false }
         )
     }
 
-    inspectingConstellation?.let { constellation ->
+    inspectingMilestone?.let { milestone ->
+        val freshMilestone = summary.monthlyMilestones.find { it.id == milestone.id } ?: milestone
         MilestoneUnlockedDialog(
-            constellation = constellation,
+            milestone = freshMilestone,
+            ageGroup = summary.activeAgeGroup,
             currentScore = summary.netScore,
-            onDismiss = { inspectingConstellation = null }
+            onEditClick = {
+                onRequestParentAuth { editingMilestone = freshMilestone }
+            },
+            onDismiss = { inspectingMilestone = null }
+        )
+    }
+
+    editingMilestone?.let { target ->
+        EditMilestoneDialog(
+            milestone = target,
+            onDismiss = { editingMilestone = null },
+            onSave = { name, emoji, stars, fact, lesson ->
+                onSaveOverride(target.id, name, emoji, stars, fact, lesson)
+                editingMilestone = null
+            },
+            onResetToDefault = if (target.isCustomized) {
+                {
+                    onResetOverride(target.id)
+                    editingMilestone = null
+                }
+            } else null
         )
     }
 }
@@ -336,11 +373,13 @@ fun MonthlyReportScreen(
 private fun ConstellationVoyageCard(
     summary: MonthlySummary,
     onOpenAtlas: () -> Unit,
-    onSelectConstellation: (Constellation) -> Unit,
+    onSelectMilestone: (ExplorerMilestone) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val constellations = summary.monthlyConstellations
-    val unlocked = summary.unlockedConstellations
+    val milestones = summary.monthlyMilestones
+    val unlocked = summary.unlockedMilestones
+    val realm = summary.activeRealm
+    val accent = realmAccentColor(realm)
     val monthTitle = summary.yearMonth.format(DateTimeFormatter.ofPattern("MMMM", Locale.getDefault()))
 
     Card(
@@ -363,16 +402,19 @@ private fun ConstellationVoyageCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(text = "🌌", fontSize = 24.sp)
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(text = realm.emoji, fontSize = 24.sp)
                     Spacer(modifier = Modifier.width(8.dp))
                     Column {
                         Text(
-                            text = "$monthTitle Constellation Voyage",
+                            text = "$monthTitle ${realm.shortTitle} Voyage",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                         )
                         Text(
-                            text = "${unlocked.size} of ${constellations.size} Discovered this Month",
+                            text = "${unlocked.size} of ${milestones.size} Discovered • ${summary.activeAgeGroup.shortLabel}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -392,7 +434,7 @@ private fun ConstellationVoyageCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "🔭 88 Atlas",
+                            text = "${realm.emoji} 88 Atlas",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = KudozPurple
                         )
@@ -400,24 +442,24 @@ private fun ConstellationVoyageCard(
                 }
             }
 
-            // Horizontal Carousel of Constellations for this month
+            // Horizontal Carousel of Milestones for this month
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(vertical = 2.dp)
             ) {
-                items(constellations) { constell ->
-                    val isUnlocked = summary.netScore >= constell.requiredStars
+                items(milestones, key = { it.id }) { milestone ->
+                    val isUnlocked = summary.netScore >= milestone.requiredStars
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = if (isUnlocked) KudozNavy else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
                         border = androidx.compose.foundation.BorderStroke(
                             width = if (isUnlocked) 1.5.dp else 1.dp,
-                            color = if (isUnlocked) KudozAmber else MaterialTheme.colorScheme.outlineVariant
+                            color = if (isUnlocked) accent else MaterialTheme.colorScheme.outlineVariant
                         ),
                         modifier = Modifier
                             .width(135.dp)
                             .clip(RoundedCornerShape(16.dp))
-                            .clickable { onSelectConstellation(constell) }
+                            .clickable { onSelectMilestone(milestone) }
                     ) {
                         Column(
                             modifier = Modifier.padding(12.dp),
@@ -425,8 +467,8 @@ private fun ConstellationVoyageCard(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             if (isUnlocked) {
-                                ConstellationStarMapCanvas(
-                                    constellation = constell,
+                                ExplorerMilestoneVisual(
+                                    milestone = milestone,
                                     isUnlocked = true,
                                     interactive = false,
                                     compact = true,
@@ -449,16 +491,16 @@ private fun ConstellationVoyageCard(
                                 }
                             }
                             Text(
-                                text = constell.name,
+                                text = milestone.name,
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                 color = if (isUnlocked) Color.White else MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 textAlign = TextAlign.Center
                             )
                             Text(
-                                text = if (isUnlocked) "★ ${constell.requiredStars} ⭐" else "🔒 ${constell.requiredStars} ⭐",
+                                text = if (isUnlocked) "★ ${milestone.requiredStars} ⭐" else "🔒 ${milestone.requiredStars} ⭐",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (isUnlocked) KudozAmber else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (isUnlocked) accent else MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }

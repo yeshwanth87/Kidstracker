@@ -6,6 +6,7 @@ import com.kudoz.app.data.model.BehaviorEntry
 import com.kudoz.app.data.model.BehaviorPreset
 import com.kudoz.app.data.model.DefaultPresets
 import com.kudoz.app.data.model.KidProfile
+import com.kudoz.app.data.model.MilestoneOverride
 import com.kudoz.app.data.model.RewardRedemption
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -78,12 +79,16 @@ class KudozRepository(private val dao: KudozDao) {
     fun getRedemptionsForProfile(profileId: Long): Flow<List<RewardRedemption>> =
         dao.getRedemptionsForProfile(profileId)
 
+    fun getOverridesForProfile(profileId: Long): Flow<List<MilestoneOverride>> =
+        dao.getOverridesForProfile(profileId)
+
     suspend fun getBackupSnapshot(): KudozBackupData {
         return KudozBackupData(
             profiles = dao.getAllProfilesOnce(),
             entries = dao.getAllEntriesOnce(),
             presets = dao.getAllPresetsOnce(),
-            redemptions = dao.getAllRedemptionsOnce()
+            redemptions = dao.getAllRedemptionsOnce(),
+            milestoneOverrides = dao.getAllOverridesOnce()
         )
     }
 
@@ -92,7 +97,8 @@ class KudozRepository(private val dao: KudozDao) {
             profiles = backup.profiles,
             entries = backup.entries,
             presets = backup.presets,
-            redemptions = backup.redemptions
+            redemptions = backup.redemptions,
+            milestoneOverrides = backup.milestoneOverrides
         )
     }
 
@@ -110,6 +116,11 @@ class KudozRepository(private val dao: KudozDao) {
 
     suspend fun addRedemption(redemption: RewardRedemption): Long = dao.insertRedemption(redemption)
     suspend fun deleteRedemption(redemption: RewardRedemption) = dao.deleteRedemption(redemption)
+
+    suspend fun saveMilestoneOverride(override: MilestoneOverride): Long = dao.insertOverride(override)
+    suspend fun resetMilestoneOverride(profileId: Long, milestoneId: String) {
+        dao.deleteOverride(profileId, milestoneId)
+    }
 
     private fun YearMonth.toEpochRange(): Pair<Long, Long> {
         val zone = ZoneId.systemDefault()

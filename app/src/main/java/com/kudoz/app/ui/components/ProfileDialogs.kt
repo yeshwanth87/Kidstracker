@@ -24,6 +24,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -44,6 +46,8 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kudoz.app.data.model.AgeGroup
+import com.kudoz.app.data.model.ExplorerRealm
 import com.kudoz.app.data.model.KidProfile
 import com.kudoz.app.data.model.ProfileDefaults
 
@@ -52,13 +56,23 @@ import com.kudoz.app.data.model.ProfileDefaults
 fun ProfileEditorDialog(
     initialProfile: KidProfile? = null,
     onDismiss: () -> Unit,
-    onSave: (name: String, avatar: String, colorHex: Long, goal: Int, reward: String) -> Unit
+    onSave: (
+        name: String,
+        avatar: String,
+        colorHex: Long,
+        goal: Int,
+        reward: String,
+        ageGroup: AgeGroup,
+        explorerRealm: ExplorerRealm
+    ) -> Unit
 ) {
     var name by remember { mutableStateOf(initialProfile?.name ?: "") }
     var selectedAvatar by remember { mutableStateOf(initialProfile?.avatarEmoji ?: ProfileDefaults.avatars.first()) }
     var selectedColor by remember { mutableLongStateOf(initialProfile?.accentColorHex ?: ProfileDefaults.accentColors.first()) }
     var goalText by remember { mutableStateOf((initialProfile?.monthlyGoal ?: 100).toString()) }
     var rewardTitle by remember { mutableStateOf(initialProfile?.rewardTitle ?: "") }
+    var selectedAgeGroup by remember { mutableStateOf(initialProfile?.ageGroupEnum ?: AgeGroup.AGES_8_10) }
+    var selectedRealm by remember { mutableStateOf(initialProfile?.explorerRealmEnum ?: ExplorerRealm.CONSTELLATIONS) }
 
     val isEditing = initialProfile != null
     val parsedGoal = goalText.toIntOrNull() ?: 0
@@ -193,13 +207,83 @@ fun ProfileEditorDialog(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp)
                 )
+
+                Text(
+                    text = "Age Group (Milestones & Pacing)",
+                    style = MaterialTheme.typography.labelLarge
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    AgeGroup.entries.forEach { group ->
+                        val isSelected = group == selectedAgeGroup
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { selectedAgeGroup = group },
+                            label = {
+                                Text(
+                                    text = group.shortLabel,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = Color(selectedColor).copy(alpha = 0.22f)
+                            )
+                        )
+                    }
+                }
+                Text(
+                    text = "${selectedAgeGroup.badgeName}: adapts facts, lessons & star thresholds",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Text(
+                    text = "88-Milestone Explorer Realm",
+                    style = MaterialTheme.typography.labelLarge
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ExplorerRealm.entries.forEach { realm ->
+                        val isSelected = realm == selectedRealm
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { selectedRealm = realm },
+                            label = {
+                                Text(
+                                    text = "${realm.emoji} ${realm.shortTitle}",
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = Color(selectedColor).copy(alpha = 0.22f)
+                            )
+                        )
+                    }
+                }
+                Text(
+                    text = "Switch realms anytime without losing any Stars ⭐",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         },
         confirmButton = {
             Button(
                 onClick = {
                     if (isValid) {
-                        onSave(name.trim(), selectedAvatar, selectedColor, parsedGoal, rewardTitle.trim())
+                        onSave(
+                            name.trim(),
+                            selectedAvatar,
+                            selectedColor,
+                            parsedGoal,
+                            rewardTitle.trim(),
+                            selectedAgeGroup,
+                            selectedRealm
+                        )
                     }
                 },
                 enabled = isValid,

@@ -298,6 +298,31 @@ fun KudozApp(viewModel: KudozViewModel) {
                             }
                         }
                     },
+                    onSwitchRealm = { realm ->
+                        uiState.selectedProfile?.let { profile ->
+                            viewModel.updateProfileRealm(profile, realm)
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar("${realm.emoji} Switched ${profile.name}'s realm to ${realm.title}")
+                            }
+                        }
+                    },
+                    onSaveOverride = { milestoneId, name, emoji, requiredStars, fact, lesson ->
+                        uiState.selectedProfile?.let { profile ->
+                            viewModel.saveMilestoneOverride(profile.id, milestoneId, name, emoji, requiredStars, fact, lesson)
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar("Saved custom milestone \"$name\"")
+                            }
+                        }
+                    },
+                    onResetOverride = { milestoneId ->
+                        uiState.selectedProfile?.let { profile ->
+                            viewModel.resetMilestoneOverride(profile.id, milestoneId)
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar("Reset milestone to default")
+                            }
+                        }
+                    },
+                    onRequestParentAuth = ::requireParentAccess,
                     modifier = Modifier.padding(innerPadding)
                 )
             }
@@ -337,6 +362,31 @@ fun KudozApp(viewModel: KudozViewModel) {
                             }
                         }
                     },
+                    onSwitchRealm = { realm ->
+                        uiState.selectedProfile?.let { profile ->
+                            viewModel.updateProfileRealm(profile, realm)
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar("${realm.emoji} Switched ${profile.name}'s realm to ${realm.title}")
+                            }
+                        }
+                    },
+                    onSaveOverride = { milestoneId, name, emoji, requiredStars, fact, lesson ->
+                        uiState.selectedProfile?.let { profile ->
+                            viewModel.saveMilestoneOverride(profile.id, milestoneId, name, emoji, requiredStars, fact, lesson)
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar("Saved custom milestone \"$name\"")
+                            }
+                        }
+                    },
+                    onResetOverride = { milestoneId ->
+                        uiState.selectedProfile?.let { profile ->
+                            viewModel.resetMilestoneOverride(profile.id, milestoneId)
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar("Reset milestone to default")
+                            }
+                        }
+                    },
+                    onRequestParentAuth = ::requireParentAccess,
                     modifier = Modifier.padding(innerPadding)
                 )
             }
@@ -514,7 +564,7 @@ fun KudozApp(viewModel: KudozViewModel) {
                 showProfileDialog = false
                 editingProfile = null
             },
-            onSave = { name, avatar, colorHex, goal, reward ->
+            onSave = { name, avatar, colorHex, goal, reward, ageGroup, explorerRealm ->
                 val existing = editingProfile
                 if (existing != null) {
                     viewModel.updateProfile(
@@ -523,14 +573,24 @@ fun KudozApp(viewModel: KudozViewModel) {
                             avatarEmoji = avatar,
                             accentColorHex = colorHex,
                             monthlyGoal = goal,
-                            rewardTitle = reward
+                            rewardTitle = reward,
+                            ageGroup = ageGroup.name,
+                            milestoneTheme = explorerRealm.name
                         )
                     )
                     coroutineScope.launch {
                         snackbarHostState.showSnackbar("Updated $name's profile")
                     }
                 } else {
-                    viewModel.addProfile(name, avatar, colorHex, goal, reward)
+                    viewModel.addProfile(
+                        name = name,
+                        avatarEmoji = avatar,
+                        accentColorHex = colorHex,
+                        monthlyGoal = goal,
+                        rewardTitle = reward,
+                        ageGroup = ageGroup,
+                        explorerRealm = explorerRealm
+                    )
                     coroutineScope.launch {
                         snackbarHostState.showSnackbar("Added profile for $name")
                     }
@@ -731,14 +791,15 @@ fun KudozApp(viewModel: KudozViewModel) {
         )
     }
 
-    // Auto-Celebration when a new Constellation Milestone is unlocked!
-    uiState.celebrationMilestone?.let { milestone ->
-        LaunchedEffect(milestone) {
+    // Auto-Celebration when a new Explorer Milestone is unlocked!
+    uiState.celebrationMilestone?.let { celebration ->
+        LaunchedEffect(celebration) {
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         }
         MilestoneUnlockedDialog(
-            constellation = milestone.constellation,
-            currentScore = milestone.score,
+            milestone = celebration.milestone,
+            ageGroup = celebration.ageGroup,
+            currentScore = celebration.score,
             isCelebration = true,
             isUnlocked = true,
             onDismiss = viewModel::dismissCelebration

@@ -172,22 +172,33 @@ fun KudozProfilesPreview() {
 @Composable
 fun KudozMilestoneUnlockedPreview() {
     KudozTheme {
-        val phoenix = ConstellationCatalog.findById("phoenix") ?: ConstellationCatalog.all88.first()
+        val lion = com.kudoz.app.data.model.ExplorerCatalog.getMilestonesForMonth(
+            realm = com.kudoz.app.data.model.ExplorerRealm.ANIMAL_KINGDOM,
+            ageGroup = com.kudoz.app.data.model.AgeGroup.AGES_5_7,
+            month = 2
+        ).first()
         MilestoneUnlockedDialog(
-            constellation = phoenix,
+            milestone = lion,
+            ageGroup = com.kudoz.app.data.model.AgeGroup.AGES_5_7,
             currentScore = 80,
             onDismiss = {}
         )
     }
 }
 
-@Preview(name = "88 Stargazer Atlas", showBackground = true)
+@Preview(name = "88 Explorer Atlas", showBackground = true)
 @Composable
 fun KudozStargazerAtlasPreview() {
     KudozTheme {
-        StargazerAtlasDialog(
-            initialMonth = 11,
-            currentScoreThisMonth = 80,
+        com.kudoz.app.ui.components.ExplorerAtlasDialog(
+            initialMonth = 2,
+            currentScoreThisMonth = 30,
+            activeRealm = com.kudoz.app.data.model.ExplorerRealm.ANIMAL_KINGDOM,
+            ageGroup = com.kudoz.app.data.model.AgeGroup.AGES_8_10,
+            overrides = emptyMap(),
+            onSwitchRealm = {},
+            onSaveOverride = { _, _, _, _, _, _ -> },
+            onResetOverride = {},
             onDismiss = {}
         )
     }

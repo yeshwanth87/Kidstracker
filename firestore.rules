@@ -16,7 +16,7 @@ rules_version = '2';
 //
 // Collection: users/{userId}/profiles
 // Document ID: {profileId}
-// Fields (exact set required):
+// Required fields (v1.2.0+):
 //   - id: int (required, > 0, immutable on update) - Local/synced profile ID
 //   - name: string (required, 1..80 chars) - Child's display name
 //   - avatarEmoji: string (required, 1..16 chars) - Selected avatar emoji
@@ -24,6 +24,23 @@ rules_version = '2';
 //   - monthlyGoal: int (required, 10..100000) - Monthly star target
 //   - rewardTitle: string (required, 0..120 chars) - Optional reward description
 //   - createdAt: int (required, >= 0, immutable on update) - Creation epoch milliseconds
+// Optional fields (v1.3.0+, backward-compatible with v1.2.0 clients):
+//   - ageGroup: string (optional, 1..32 chars, one of AGES_5_7, AGES_8_10, AGES_11_13, AGES_14_16)
+//   - milestoneTheme: string (optional, 1..32 chars, one of CONSTELLATIONS, ANIMAL_KINGDOM,
+//       DINOSAURS, OCEAN_EXPLORERS, ROCKETS_STEM, WORLD_WONDERS)
+// Access: Owner may read (get, list), create, update, delete.
+//
+// Collection: users/{userId}/milestoneOverrides
+// Document ID: {overrideId}
+// Fields (exact set required):
+//   - id: int (required, > 0, immutable on update) - Local/synced override ID
+//   - profileId: int (required, > 0, immutable on update) - Associated child profile ID
+//   - milestoneId: string (required, 1..80 chars, immutable on update) - Target milestone identifier
+//   - customName: string (required, 1..80 chars) - Parent-customized milestone name
+//   - customEmoji: string (required, 1..16 chars) - Parent-customized milestone emoji
+//   - customRequiredStars: int (required, 1..100000) - Parent-customized star threshold
+//   - customFact: string (required, 0..500 chars) - Parent-customized educational fact
+//   - customLesson: string (required, 0..500 chars) - Parent-customized life lesson
 // Access: Owner may read (get, list), create, update, delete.
 //
 // Collection: users/{userId}/entries
@@ -115,7 +132,7 @@ service cloud.firestore {
     }
 
     function isValidProfile(data) {
-      return hasExactFields(data, [
+      return data.keys().hasAll([
           'id',
           'name',
           'avatarEmoji',
@@ -124,13 +141,39 @@ service cloud.firestore {
           'rewardTitle',
           'createdAt'
         ]) &&
+        data.keys().hasOnly([
+          'id',
+          'name',
+          'avatarEmoji',
+          'accentColorHex',
+          'monthlyGoal',
+          'rewardTitle',
+          'createdAt',
+          'ageGroup',
+          'milestoneTheme'
+        ]) &&
         data.id is int && data.id > 0 &&
         isValidString(data.name, 1, 80) &&
         isValidString(data.avatarEmoji, 1, 16) &&
         data.accentColorHex is int &&
         isValidIntRange(data.monthlyGoal, 10, 100000) &&
         isValidString(data.rewardTitle, 0, 120) &&
-        data.createdAt is int && data.createdAt >= 0;
+        data.createdAt is int && data.createdAt >= 0 &&
+        (!('ageGroup' in data) || (
+          isValidString(data.ageGroup, 1, 32) &&
+          data.ageGroup in ['AGES_5_7', 'AGES_8_10', 'AGES_11_13', 'AGES_14_16']
+        )) &&
+        (!('milestoneTheme' in data) || (
+          isValidString(data.milestoneTheme, 1, 32) &&
+          data.milestoneTheme in [
+            'CONSTELLATIONS',
+            'ANIMAL_KINGDOM',
+            'DINOSAURS',
+            'OCEAN_EXPLORERS',
+            'ROCKETS_STEM',
+            'WORLD_WONDERS'
+          ]
+        ));
     }
 
     function isValidEntry(data) {
@@ -183,6 +226,27 @@ service cloud.firestore {
         data.redeemedAt is int && data.redeemedAt >= 0;
     }
 
+    function isValidMilestoneOverride(data) {
+      return hasExactFields(data, [
+          'id',
+          'profileId',
+          'milestoneId',
+          'customName',
+          'customEmoji',
+          'customRequiredStars',
+          'customFact',
+          'customLesson'
+        ]) &&
+        data.id is int && data.id > 0 &&
+        data.profileId is int && data.profileId > 0 &&
+        isValidString(data.milestoneId, 1, 80) &&
+        isValidString(data.customName, 1, 80) &&
+        isValidString(data.customEmoji, 1, 16) &&
+        isValidIntRange(data.customRequiredStars, 1, 100000) &&
+        isValidString(data.customFact, 0, 500) &&
+        isValidString(data.customLesson, 0, 500);
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -232,6 +296,16 @@ service cloud.firestore {
         allow update: if isOwner(userId) &&
           isValidRedemption(request.resource.data) &&
           areImmutableFieldsUnchanged(['id', 'profileId']);
+        allow delete: if isOwner(userId);
+      }
+
+      // Parent milestone overrides subcollection (v1.3.0+)
+      match /milestoneOverrides/{overrideId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidMilestoneOverride(request.resource.data);
+        allow update: if isOwner(userId) &&
+          isValidMilestoneOverride(request.resource.data) &&
+          areImmutableFieldsUnchanged(['id', 'profileId', 'milestoneId']);
         allow delete: if isOwner(userId);
       }
     }

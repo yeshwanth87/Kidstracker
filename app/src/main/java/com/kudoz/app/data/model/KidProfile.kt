@@ -12,8 +12,16 @@ data class KidProfile(
     val accentColorHex: Long = 0xFF4F46E5,
     val monthlyGoal: Int = 100,
     val rewardTitle: String = "",
-    val createdAt: Long = System.currentTimeMillis()
-)
+    val createdAt: Long = System.currentTimeMillis(),
+    val ageGroup: String = AgeGroup.AGES_8_10.name,
+    val milestoneTheme: String = ExplorerRealm.CONSTELLATIONS.name
+) {
+    val ageGroupEnum: AgeGroup
+        get() = AgeGroup.fromName(ageGroup)
+
+    val explorerRealmEnum: ExplorerRealm
+        get() = ExplorerRealm.fromName(milestoneTheme)
+}
 
 object ProfileDefaults {
     val avatars = listOf(

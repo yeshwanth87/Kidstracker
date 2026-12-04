@@ -8,6 +8,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -53,14 +55,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kudoz.app.data.model.BehaviorEntry
-import com.kudoz.app.data.model.Constellation
+import com.kudoz.app.data.model.ExplorerMilestone
+import com.kudoz.app.data.model.ExplorerRealm
 import com.kudoz.app.data.model.KidProfile
 import com.kudoz.app.data.model.MonthlySummary
 import com.kudoz.app.data.model.RewardRedemption
 import com.kudoz.app.data.model.StreakSummary
 import com.kudoz.app.ui.components.BehaviorEntryCard
+import com.kudoz.app.ui.components.EditMilestoneDialog
+import com.kudoz.app.ui.components.ExplorerAtlasDialog
 import com.kudoz.app.ui.components.MilestoneUnlockedDialog
-import com.kudoz.app.ui.components.StargazerAtlasDialog
 import com.kudoz.app.ui.theme.GoodGreen
 import com.kudoz.app.ui.theme.KudozAmber
 import com.kudoz.app.ui.theme.KudozNavy
@@ -80,6 +84,10 @@ fun HomeScreen(
     onEditEntry: (BehaviorEntry) -> Unit,
     onDeleteEntry: (BehaviorEntry) -> Unit,
     onRedeemReward: (MonthlySummary) -> Unit = {},
+    onSwitchRealm: (ExplorerRealm) -> Unit = {},
+    onSaveOverride: (milestoneId: String, name: String, emoji: String, requiredStars: Int, fact: String, lesson: String) -> Unit = { _, _, _, _, _, _ -> },
+    onResetOverride: (milestoneId: String) -> Unit = {},
+    onRequestParentAuth: (onAuthorized: () -> Unit) -> Unit = { it() },
     modifier: Modifier = Modifier
 ) {
     if (uiState.profiles.isEmpty()) {
@@ -103,7 +111,8 @@ fun HomeScreen(
     val selectedProfile = uiState.selectedProfile
 
     var showAtlas by remember { mutableStateOf(false) }
-    var inspectingConstellation by remember { mutableStateOf<Constellation?>(null) }
+    var inspectingMilestone by remember { mutableStateOf<ExplorerMilestone?>(null) }
+    var editingMilestone by remember { mutableStateOf<ExplorerMilestone?>(null) }
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -130,7 +139,7 @@ fun HomeScreen(
                     currentRedemption = uiState.currentMonthRedemption,
                     onRedeemReward = { onRedeemReward(summary) },
                     onOpenAtlas = { showAtlas = true },
-                    onOpenConstellation = { inspectingConstellation = it },
+                    onOpenMilestone = { inspectingMilestone = it },
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
@@ -286,19 +295,48 @@ fun HomeScreen(
         }
     }
 
-    if (showAtlas) {
-        StargazerAtlasDialog(
-            initialMonth = summary?.yearMonth?.monthValue ?: java.time.LocalDate.now().monthValue,
-            currentScoreThisMonth = summary?.netScore ?: 0,
+    if (showAtlas && summary != null) {
+        ExplorerAtlasDialog(
+            initialMonth = summary.yearMonth.monthValue,
+            currentScoreThisMonth = summary.netScore,
+            activeRealm = summary.activeRealm,
+            ageGroup = summary.activeAgeGroup,
+            overrides = uiState.milestoneOverrides,
+            onSwitchRealm = onSwitchRealm,
+            onSaveOverride = onSaveOverride,
+            onResetOverride = onResetOverride,
+            onRequestParentAuth = onRequestParentAuth,
             onDismiss = { showAtlas = false }
         )
     }
 
-    inspectingConstellation?.let { constellation ->
+    inspectingMilestone?.let { milestone ->
+        val freshMilestone = summary?.monthlyMilestones?.find { it.id == milestone.id } ?: milestone
         MilestoneUnlockedDialog(
-            constellation = constellation,
+            milestone = freshMilestone,
+            ageGroup = summary?.activeAgeGroup ?: com.kudoz.app.data.model.AgeGroup.AGES_8_10,
             currentScore = summary?.netScore ?: 0,
-            onDismiss = { inspectingConstellation = null }
+            onEditClick = {
+                onRequestParentAuth { editingMilestone = freshMilestone }
+            },
+            onDismiss = { inspectingMilestone = null }
+        )
+    }
+
+    editingMilestone?.let { target ->
+        EditMilestoneDialog(
+            milestone = target,
+            onDismiss = { editingMilestone = null },
+            onSave = { name, emoji, stars, fact, lesson ->
+                onSaveOverride(target.id, name, emoji, stars, fact, lesson)
+                editingMilestone = null
+            },
+            onResetToDefault = if (target.isCustomized) {
+                {
+                    onResetOverride(target.id)
+                    editingMilestone = null
+                }
+            } else null
         )
     }
 }
@@ -395,6 +433,7 @@ fun ProfileSwitcherRow(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HeroMonthlyScoreCard(
     summary: MonthlySummary,
@@ -402,7 +441,7 @@ private fun HeroMonthlyScoreCard(
     currentRedemption: RewardRedemption?,
     onRedeemReward: () -> Unit,
     onOpenAtlas: () -> Unit,
-    onOpenConstellation: (Constellation) -> Unit,
+    onOpenMilestone: (ExplorerMilestone) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val accent = Color(summary.profile.accentColorHex)
@@ -431,13 +470,14 @@ private fun HeroMonthlyScoreCard(
                 .padding(20.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                // Top Row: Profile + Constellation Badge + Rank Badge
+                // Top Row: Profile + Rank Chip
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -454,21 +494,41 @@ private fun HeroMonthlyScoreCard(
                             Text(
                                 text = summary.profile.name,
                                 style = MaterialTheme.typography.titleLarge,
-                                color = Color.White
+                                color = Color.White,
+                                maxLines = 1
                             )
                             Text(
-                                text = monthLabel,
+                                text = "$monthLabel • ${summary.activeAgeGroup.shortLabel}",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = Color.White.copy(alpha = 0.85f)
+                                color = Color.White.copy(alpha = 0.85f),
+                                maxLines = 1
                             )
                         }
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    // Rank Chip
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color.White.copy(alpha = 0.2f))
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
                     ) {
-                        // Daily Habit Streak Pill
+                        Text(
+                            text = "${summary.rank.emoji} ${summary.rank.title}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                // Badges Row: Streak + Highest Unlocked Milestone (wraps cleanly on narrow screens)
+                if (streakSummary.currentStreakDays > 0 || summary.highestUnlockedMilestone != null) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         if (streakSummary.currentStreakDays > 0) {
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
@@ -476,46 +536,32 @@ private fun HeroMonthlyScoreCard(
                                 border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFDBA74))
                             ) {
                                 Text(
-                                    text = "🔥 ${streakSummary.currentStreakDays}d",
+                                    text = "🔥 ${streakSummary.currentStreakDays}d streak",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                     color = Color.White,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                 )
                             }
                         }
 
-                        // Constellation Badge
-                        summary.highestUnlockedConstellation?.let { constell ->
+                        summary.highestUnlockedMilestone?.let { milestone ->
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
                                 color = KudozAmber.copy(alpha = 0.32f),
                                 border = androidx.compose.foundation.BorderStroke(1.dp, KudozAmber),
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(14.dp))
-                                    .clickable { onOpenConstellation(constell) }
+                                    .clickable { onOpenMilestone(milestone) }
                             ) {
                                 Text(
-                                    text = "${constell.emoji} ${constell.name}",
+                                    text = "${milestone.emoji} ${milestone.name}",
                                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                     color = Color.White,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                 )
                             }
-                        }
-
-                        // Rank Chip
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Color.White.copy(alpha = 0.2f))
-                                .padding(horizontal = 8.dp, vertical = 5.dp)
-                        ) {
-                            Text(
-                                text = "${summary.rank.emoji} ${summary.rank.title}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold
-                            )
                         }
                     }
                 }
@@ -564,25 +610,25 @@ private fun HeroMonthlyScoreCard(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            val nextConstell = summary.nextConstellation
+                            val nextMilestone = summary.nextMilestone
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text(text = "🌌", fontSize = 14.sp)
+                                Text(text = summary.activeRealm.emoji, fontSize = 14.sp)
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = if (nextConstell != null) {
-                                        "Next: ${nextConstell.emoji} ${nextConstell.name} (${summary.starsToNextConstellation} ⭐ to go)"
+                                    text = if (nextMilestone != null) {
+                                        "Next: ${nextMilestone.emoji} ${nextMilestone.name} (${summary.starsToNextMilestone} ⭐ to go)"
                                     } else {
-                                        "All ${summary.monthlyConstellations.size} Constellations Discovered! 🎉"
+                                        "All ${summary.monthlyMilestones.size} ${summary.activeRealm.shortTitle} Milestones Discovered! 🎉"
                                     },
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                                     color = Color.White
                                 )
                             }
                             Text(
-                                text = "🔭 88 Atlas",
+                                text = "${summary.activeRealm.emoji} 88 Atlas",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = Color(0xFFFDE047)
                             )

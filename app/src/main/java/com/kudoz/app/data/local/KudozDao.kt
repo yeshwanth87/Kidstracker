@@ -10,6 +10,7 @@ import androidx.room.Update
 import com.kudoz.app.data.model.BehaviorEntry
 import com.kudoz.app.data.model.BehaviorPreset
 import com.kudoz.app.data.model.KidProfile
+import com.kudoz.app.data.model.MilestoneOverride
 import com.kudoz.app.data.model.RewardRedemption
 import kotlinx.coroutines.flow.Flow
 
@@ -147,14 +148,35 @@ interface KudozDao {
     @Query("DELETE FROM reward_redemptions")
     suspend fun deleteAllRedemptions(): Int
 
+    // --- Milestone Overrides ---
+    @Query("SELECT * FROM milestone_overrides WHERE profileId = :profileId ORDER BY id ASC")
+    fun getOverridesForProfile(profileId: Long): Flow<List<MilestoneOverride>>
+
+    @Query("SELECT * FROM milestone_overrides ORDER BY id ASC")
+    suspend fun getAllOverridesOnce(): List<MilestoneOverride>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertOverride(override: MilestoneOverride): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertOverrides(overrides: List<MilestoneOverride>)
+
+    @Query("DELETE FROM milestone_overrides WHERE profileId = :profileId AND milestoneId = :milestoneId")
+    suspend fun deleteOverride(profileId: Long, milestoneId: String): Int
+
+    @Query("DELETE FROM milestone_overrides")
+    suspend fun deleteAllOverrides(): Int
+
     // --- Full Restore Transaction ---
     @Transaction
     suspend fun replaceAllData(
         profiles: List<KidProfile>,
         entries: List<BehaviorEntry>,
         presets: List<BehaviorPreset>,
-        redemptions: List<RewardRedemption> = emptyList()
+        redemptions: List<RewardRedemption> = emptyList(),
+        milestoneOverrides: List<MilestoneOverride> = emptyList()
     ) {
+        deleteAllOverrides()
         deleteAllRedemptions()
         deleteAllEntries()
         deleteAllProfiles()
@@ -169,6 +191,10 @@ interface KudozDao {
         val validRedemptions = redemptions.filter { it.profileId in validProfileIds }
         if (validRedemptions.isNotEmpty()) {
             insertRedemptions(validRedemptions)
+        }
+        val validOverrides = milestoneOverrides.filter { it.profileId in validProfileIds }
+        if (validOverrides.isNotEmpty()) {
+            insertOverrides(validOverrides)
         }
         if (presets.isNotEmpty()) {
             deleteAllPresets()

@@ -9,6 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.kudoz.app.data.model.BehaviorEntry
 import com.kudoz.app.data.model.BehaviorPreset
 import com.kudoz.app.data.model.KidProfile
+import com.kudoz.app.data.model.MilestoneOverride
 import com.kudoz.app.data.model.RewardRedemption
 
 @Database(
@@ -16,9 +17,10 @@ import com.kudoz.app.data.model.RewardRedemption
         KidProfile::class,
         BehaviorEntry::class,
         BehaviorPreset::class,
-        RewardRedemption::class
+        RewardRedemption::class,
+        MilestoneOverride::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class KudozDatabase : RoomDatabase() {
@@ -49,6 +51,38 @@ abstract class KudozDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `kid_profiles` ADD COLUMN `ageGroup` TEXT NOT NULL DEFAULT 'AGES_8_10'"
+                )
+                db.execSQL(
+                    "ALTER TABLE `kid_profiles` ADD COLUMN `milestoneTheme` TEXT NOT NULL DEFAULT 'CONSTELLATIONS'"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `milestone_overrides` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `profileId` INTEGER NOT NULL,
+                        `milestoneId` TEXT NOT NULL,
+                        `customName` TEXT NOT NULL,
+                        `customEmoji` TEXT NOT NULL,
+                        `customRequiredStars` INTEGER NOT NULL,
+                        `customFact` TEXT NOT NULL,
+                        `customLesson` TEXT NOT NULL,
+                        FOREIGN KEY(`profileId`) REFERENCES `kid_profiles`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_milestone_overrides_profileId` ON `milestone_overrides` (`profileId`)"
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_milestone_overrides_profileId_milestoneId` ON `milestone_overrides` (`profileId`, `milestoneId`)"
+                )
+            }
+        }
+
         fun getInstance(context: Context): KudozDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -56,7 +90,7 @@ abstract class KudozDatabase : RoomDatabase() {
                     KudozDatabase::class.java,
                     "kudoz_database"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { INSTANCE = it }
             }

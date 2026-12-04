@@ -4,9 +4,12 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
+import com.kudoz.app.data.model.AgeGroup
 import com.kudoz.app.data.model.BehaviorEntry
 import com.kudoz.app.data.model.BehaviorPreset
+import com.kudoz.app.data.model.ExplorerRealm
 import com.kudoz.app.data.model.KidProfile
+import com.kudoz.app.data.model.MilestoneOverride
 import com.kudoz.app.data.model.RewardRedemption
 import org.json.JSONArray
 import org.json.JSONObject
@@ -20,7 +23,8 @@ data class KudozBackupData(
     val profiles: List<KidProfile>,
     val entries: List<BehaviorEntry>,
     val presets: List<BehaviorPreset>,
-    val redemptions: List<RewardRedemption> = emptyList()
+    val redemptions: List<RewardRedemption> = emptyList(),
+    val milestoneOverrides: List<MilestoneOverride> = emptyList()
 )
 
 object DataExporter {
@@ -58,10 +62,11 @@ object DataExporter {
         profiles: List<KidProfile>,
         entries: List<BehaviorEntry>,
         presets: List<BehaviorPreset>,
-        redemptions: List<RewardRedemption> = emptyList()
+        redemptions: List<RewardRedemption> = emptyList(),
+        milestoneOverrides: List<MilestoneOverride> = emptyList()
     ): String {
         val root = JSONObject()
-        root.put("schemaVersion", 2)
+        root.put("schemaVersion", 3)
         root.put("exportedAt", System.currentTimeMillis())
 
         val profilesArray = JSONArray()
@@ -75,6 +80,8 @@ object DataExporter {
                     put("monthlyGoal", p.monthlyGoal)
                     put("rewardTitle", p.rewardTitle)
                     put("createdAt", p.createdAt)
+                    put("ageGroup", AgeGroup.fromName(p.ageGroup).name)
+                    put("milestoneTheme", ExplorerRealm.fromName(p.milestoneTheme).name)
                 }
             )
         }
@@ -124,6 +131,23 @@ object DataExporter {
         }
         root.put("redemptions", redemptionsArray)
 
+        val overridesArray = JSONArray()
+        milestoneOverrides.forEach { ov ->
+            overridesArray.put(
+                JSONObject().apply {
+                    put("id", ov.id)
+                    put("profileId", ov.profileId)
+                    put("milestoneId", ov.milestoneId)
+                    put("customName", ov.customName)
+                    put("customEmoji", ov.customEmoji)
+                    put("customRequiredStars", ov.customRequiredStars)
+                    put("customFact", ov.customFact)
+                    put("customLesson", ov.customLesson)
+                }
+            )
+        }
+        root.put("milestoneOverrides", overridesArray)
+
         return root.toString(2)
     }
 
@@ -142,7 +166,9 @@ object DataExporter {
                     accentColorHex = obj.optLong("accentColorHex", 0xFF4F46E5L),
                     monthlyGoal = obj.optInt("monthlyGoal", 100),
                     rewardTitle = obj.optString("rewardTitle", ""),
-                    createdAt = obj.optLong("createdAt", System.currentTimeMillis())
+                    createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
+                    ageGroup = AgeGroup.fromName(obj.optString("ageGroup", "")).name,
+                    milestoneTheme = ExplorerRealm.fromName(obj.optString("milestoneTheme", "")).name
                 )
             )
         }
@@ -194,11 +220,30 @@ object DataExporter {
             )
         }
 
+        val overrides = mutableListOf<MilestoneOverride>()
+        val overridesArray = root.optJSONArray("milestoneOverrides") ?: JSONArray()
+        for (i in 0 until overridesArray.length()) {
+            val obj = overridesArray.getJSONObject(i)
+            overrides.add(
+                MilestoneOverride(
+                    id = obj.optLong("id", 0L),
+                    profileId = obj.getLong("profileId"),
+                    milestoneId = obj.getString("milestoneId"),
+                    customName = obj.getString("customName"),
+                    customEmoji = obj.optString("customEmoji", "🌟"),
+                    customRequiredStars = obj.optInt("customRequiredStars", 10),
+                    customFact = obj.optString("customFact", ""),
+                    customLesson = obj.optString("customLesson", "")
+                )
+            )
+        }
+
         return KudozBackupData(
             profiles = profiles,
             entries = entries,
             presets = presets,
-            redemptions = redemptions
+            redemptions = redemptions,
+            milestoneOverrides = overrides
         )
     }
 

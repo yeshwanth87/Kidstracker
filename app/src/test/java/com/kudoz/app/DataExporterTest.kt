@@ -1,9 +1,12 @@
 package com.kudoz.app
 
 import com.kudoz.app.data.export.DataExporter
+import com.kudoz.app.data.model.AgeGroup
 import com.kudoz.app.data.model.BehaviorEntry
 import com.kudoz.app.data.model.BehaviorPreset
+import com.kudoz.app.data.model.ExplorerRealm
 import com.kudoz.app.data.model.KidProfile
+import com.kudoz.app.data.model.MilestoneOverride
 import com.kudoz.app.data.model.RewardRedemption
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -44,7 +47,15 @@ class DataExporterTest {
     @Test
     fun roundTripsBackupJsonCleanly() {
         val profiles = listOf(
-            KidProfile(id = 1L, name = "Leo", avatarEmoji = "🚀", monthlyGoal = 120, rewardTitle = "Park Trip")
+            KidProfile(
+                id = 1L,
+                name = "Leo",
+                avatarEmoji = "🚀",
+                monthlyGoal = 120,
+                rewardTitle = "Park Trip",
+                ageGroup = AgeGroup.AGES_5_7.name,
+                milestoneTheme = ExplorerRealm.DINOSAURS.name
+            )
         )
         val entries = listOf(
             BehaviorEntry(id = 5L, profileId = 1L, title = "Cleaned Room", points = 20, notes = "Spotless!")
@@ -62,13 +73,27 @@ class DataExporterTest {
                 starsAchieved = 135
             )
         )
+        val overrides = listOf(
+            MilestoneOverride(
+                id = 9L,
+                profileId = 1L,
+                milestoneId = "dino_trex",
+                customName = "Rexy Buddy",
+                customEmoji = "🦖",
+                customRequiredStars = 15,
+                customFact = "Loved the museum tour!",
+                customLesson = "Stay curious."
+            )
+        )
 
-        val json = DataExporter.buildBackupJson(profiles, entries, presets, redemptions)
+        val json = DataExporter.buildBackupJson(profiles, entries, presets, redemptions, overrides)
         val parsed = DataExporter.parseBackupJson(json)
 
         assertEquals(1, parsed.profiles.size)
         assertEquals("Leo", parsed.profiles.first().name)
         assertEquals("Park Trip", parsed.profiles.first().rewardTitle)
+        assertEquals(AgeGroup.AGES_5_7.name, parsed.profiles.first().ageGroup)
+        assertEquals(ExplorerRealm.DINOSAURS.name, parsed.profiles.first().milestoneTheme)
         assertEquals(1, parsed.entries.size)
         assertEquals("Spotless!", parsed.entries.first().notes)
         assertEquals(1, parsed.presets.size)
@@ -76,5 +101,36 @@ class DataExporterTest {
         assertEquals(1, parsed.redemptions.size)
         assertEquals("2026-11", parsed.redemptions.first().yearMonth)
         assertEquals(135, parsed.redemptions.first().starsAchieved)
+        assertEquals(1, parsed.milestoneOverrides.size)
+        assertEquals("Rexy Buddy", parsed.milestoneOverrides.first().customName)
+        assertEquals(15, parsed.milestoneOverrides.first().customRequiredStars)
+    }
+
+    @Test
+    fun parsesLegacyBackupWithoutV3FieldsSafely() {
+        val legacyJson = """
+            {
+              "schemaVersion": 2,
+              "profiles": [
+                {
+                  "id": 4,
+                  "name": "Maya",
+                  "avatarEmoji": "🦄",
+                  "accentColorHex": 4283385573,
+                  "monthlyGoal": 100,
+                  "rewardTitle": "Ice Cream",
+                  "createdAt": 1700000000000
+                }
+              ],
+              "entries": [],
+              "presets": []
+            }
+        """.trimIndent()
+
+        val parsed = DataExporter.parseBackupJson(legacyJson)
+        assertEquals(1, parsed.profiles.size)
+        assertEquals(AgeGroup.AGES_8_10.name, parsed.profiles.first().ageGroup)
+        assertEquals(ExplorerRealm.CONSTELLATIONS.name, parsed.profiles.first().milestoneTheme)
+        assertTrue(parsed.milestoneOverrides.isEmpty())
     }
 }

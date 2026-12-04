@@ -7,9 +7,12 @@ import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.firestore
 import com.kudoz.app.data.export.KudozBackupData
+import com.kudoz.app.data.model.AgeGroup
 import com.kudoz.app.data.model.BehaviorEntry
 import com.kudoz.app.data.model.BehaviorPreset
+import com.kudoz.app.data.model.ExplorerRealm
 import com.kudoz.app.data.model.KidProfile
+import com.kudoz.app.data.model.MilestoneOverride
 import com.kudoz.app.data.model.RewardRedemption
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -100,7 +103,9 @@ class CloudSyncManager {
                         "accentColorHex" to p.accentColorHex,
                         "monthlyGoal" to p.monthlyGoal.coerceIn(10, 100_000),
                         "rewardTitle" to p.rewardTitle.trim().take(120),
-                        "createdAt" to p.createdAt.coerceAtLeast(0L)
+                        "createdAt" to p.createdAt.coerceAtLeast(0L),
+                        "ageGroup" to AgeGroup.fromName(p.ageGroup).name,
+                        "milestoneTheme" to ExplorerRealm.fromName(p.milestoneTheme).name
                     )
                 }
             )
@@ -158,6 +163,28 @@ class CloudSyncManager {
                 )
             }
 
+            // Best-effort sync for parent milestone overrides
+            runCatching {
+                syncSubcollection(
+                    parentDoc = userDoc,
+                    subcollectionName = "milestoneOverrides",
+                    desiredDocs = backup.milestoneOverrides
+                        .filter { it.milestoneId.isNotBlank() && it.id > 0 }
+                        .associate { ov ->
+                            ov.id.toString() to mapOf(
+                                "id" to ov.id,
+                                "profileId" to ov.profileId,
+                                "milestoneId" to ov.milestoneId.trim().take(80),
+                                "customName" to ov.customName.trim().take(80).ifEmpty { "Milestone" },
+                                "customEmoji" to ov.customEmoji.take(16).ifEmpty { "🌟" },
+                                "customRequiredStars" to ov.customRequiredStars.coerceIn(1, 100_000),
+                                "customFact" to ov.customFact.trim().take(500),
+                                "customLesson" to ov.customLesson.trim().take(500)
+                            )
+                        }
+                )
+            }
+
             _accountState.value = _accountState.value.copy(
                 isSyncing = false,
                 lastSyncMillis = System.currentTimeMillis()
@@ -185,7 +212,9 @@ class CloudSyncManager {
                     accentColorHex = doc.getLong("accentColorHex") ?: 0xFF4F46E5L,
                     monthlyGoal = (doc.getLong("monthlyGoal") ?: 100L).toInt(),
                     rewardTitle = doc.getString("rewardTitle") ?: "",
-                    createdAt = doc.getLong("createdAt") ?: System.currentTimeMillis()
+                    createdAt = doc.getLong("createdAt") ?: System.currentTimeMillis(),
+                    ageGroup = AgeGroup.fromName(doc.getString("ageGroup")).name,
+                    milestoneTheme = ExplorerRealm.fromName(doc.getString("milestoneTheme")).name
                 )
             }
 
@@ -237,11 +266,37 @@ class CloudSyncManager {
                 }
             }.getOrDefault(emptyList())
 
+            val milestoneOverrides = runCatching {
+                val overridesSnap = userDoc.collection("milestoneOverrides").get().await()
+                overridesSnap.documents.mapNotNull { doc ->
+                    val id = doc.getLong("id") ?: return@mapNotNull null
+                    val profileId = doc.getLong("profileId") ?: return@mapNotNull null
+                    val milestoneId = doc.getString("milestoneId") ?: return@mapNotNull null
+                    val customName = doc.getString("customName") ?: return@mapNotNull null
+                    MilestoneOverride(
+                        id = id,
+                        profileId = profileId,
+                        milestoneId = milestoneId,
+                        customName = customName,
+                        customEmoji = doc.getString("customEmoji") ?: "🌟",
+                        customRequiredStars = (doc.getLong("customRequiredStars") ?: 10L).toInt(),
+                        customFact = doc.getString("customFact") ?: "",
+                        customLesson = doc.getString("customLesson") ?: ""
+                    )
+                }
+            }.getOrDefault(emptyList())
+
             _accountState.value = _accountState.value.copy(
                 isSyncing = false,
                 lastSyncMillis = System.currentTimeMillis()
             )
-            KudozBackupData(profiles = profiles, entries = entries, presets = presets, redemptions = redemptions)
+            KudozBackupData(
+                profiles = profiles,
+                entries = entries,
+                presets = presets,
+                redemptions = redemptions,
+                milestoneOverrides = milestoneOverrides
+            )
         } catch (t: Throwable) {
             _accountState.value = _accountState.value.copy(isSyncing = false)
             throw t
@@ -254,6 +309,7 @@ class CloudSyncManager {
 
         _accountState.value = _accountState.value.copy(isSyncing = true)
         try {
+            runCatching { deleteAllInSubcollection(userDoc, "milestoneOverrides") }
             runCatching { deleteAllInSubcollection(userDoc, "redemptions") }
             deleteAllInSubcollection(userDoc, "entries")
             deleteAllInSubcollection(userDoc, "profiles")

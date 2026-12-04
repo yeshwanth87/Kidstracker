@@ -19,7 +19,8 @@ data class MonthlyRank(
 data class MonthlySummary(
     val yearMonth: YearMonth,
     val profile: KidProfile,
-    val entries: List<BehaviorEntry>
+    val entries: List<BehaviorEntry>,
+    val milestoneOverrides: Map<String, MilestoneOverride> = emptyMap()
 ) {
     val totalGoodPoints: Int = entries.filter { it.points > 0 }.sumOf { it.points }
     val totalUnwantedPoints: Int = entries.filter { it.points < 0 }.sumOf { it.points } // negative or 0
@@ -86,6 +87,51 @@ data class MonthlySummary(
 
     val starsToNextConstellation: Int
         get() = nextConstellation?.let { (it.requiredStars - netScore).coerceAtLeast(0) } ?: 0
+
+    // --- Explorer Realms (6 Realms x 4 Age Groups x 88 Milestones) ---
+    val activeRealm: ExplorerRealm
+        get() = profile.explorerRealmEnum
+
+    val activeAgeGroup: AgeGroup
+        get() = profile.ageGroupEnum
+
+    val monthlyMilestones: List<ExplorerMilestone>
+        get() = ExplorerCatalog.getMilestonesForMonth(
+            realm = activeRealm,
+            ageGroup = activeAgeGroup,
+            month = yearMonth.monthValue,
+            overrides = milestoneOverrides
+        )
+
+    val unlockedMilestones: List<ExplorerMilestone>
+        get() = ExplorerCatalog.getUnlockedForMonth(
+            realm = activeRealm,
+            ageGroup = activeAgeGroup,
+            month = yearMonth.monthValue,
+            netScore = netScore,
+            overrides = milestoneOverrides
+        )
+
+    val highestUnlockedMilestone: ExplorerMilestone?
+        get() = ExplorerCatalog.getHighestUnlocked(
+            realm = activeRealm,
+            ageGroup = activeAgeGroup,
+            month = yearMonth.monthValue,
+            netScore = netScore,
+            overrides = milestoneOverrides
+        )
+
+    val nextMilestone: ExplorerMilestone?
+        get() = ExplorerCatalog.getNextMilestone(
+            realm = activeRealm,
+            ageGroup = activeAgeGroup,
+            month = yearMonth.monthValue,
+            netScore = netScore,
+            overrides = milestoneOverrides
+        )
+
+    val starsToNextMilestone: Int
+        get() = nextMilestone?.let { (it.requiredStars - netScore).coerceAtLeast(0) } ?: 0
 
     fun formatShareableReport(): String {
         val monthLabel = yearMonth.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()))

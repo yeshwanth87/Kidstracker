@@ -9,11 +9,14 @@ import com.kudoz.app.data.export.DataExporter
 import com.kudoz.app.data.local.AppPreferences
 import com.kudoz.app.data.local.PinPreferences
 import com.kudoz.app.data.local.ThemeMode
+import com.kudoz.app.data.model.AgeGroup
 import com.kudoz.app.data.model.BehaviorEntry
 import com.kudoz.app.data.model.BehaviorPreset
-import com.kudoz.app.data.model.Constellation
-import com.kudoz.app.data.model.ConstellationCatalog
+import com.kudoz.app.data.model.ExplorerCatalog
+import com.kudoz.app.data.model.ExplorerMilestone
+import com.kudoz.app.data.model.ExplorerRealm
 import com.kudoz.app.data.model.KidProfile
+import com.kudoz.app.data.model.MilestoneOverride
 import com.kudoz.app.data.model.MonthlySummary
 import com.kudoz.app.data.model.RewardRedemption
 import com.kudoz.app.data.model.StreakCalculator
@@ -37,7 +40,8 @@ enum class EntryFilter {
 }
 
 data class CelebrationMilestone(
-    val constellation: Constellation,
+    val milestone: ExplorerMilestone,
+    val ageGroup: AgeGroup,
     val score: Int
 )
 
@@ -49,6 +53,7 @@ data class KudozUiState(
     val currentMonthSummary: MonthlySummary? = null,
     val reportMonthSummary: MonthlySummary? = null,
     val profileNetScoresThisMonth: Map<Long, Int> = emptyMap(),
+    val milestoneOverrides: Map<String, MilestoneOverride> = emptyMap(),
     val presets: List<BehaviorPreset> = emptyList(),
     val homeFilter: EntryFilter = EntryFilter.ALL,
     val streakSummary: StreakSummary = StreakSummary(),
@@ -147,6 +152,11 @@ class KudozViewModel(
         else repository.getRedemptionsForProfile(profile.id)
     }
 
+    private val overridesForProfileFlow = selectedProfileFlow.flatMapLatest { profile ->
+        if (profile == null) flowOf(emptyList())
+        else repository.getOverridesForProfile(profile.id)
+    }
+
     private val lockStateFlow = combine(
         pinPreferences.isPinEnabled,
         sessionUnlockedFlow
@@ -182,9 +192,10 @@ class KudozViewModel(
         },
         combine(
             allSelectedProfileEntriesFlow,
-            redemptionsForProfileFlow
-        ) { allEntries, redemptions ->
-            StreakCalculator.calculate(allEntries) to redemptions
+            redemptionsForProfileFlow,
+            overridesForProfileFlow
+        ) { allEntries, redemptions, overridesList ->
+            Triple(StreakCalculator.calculate(allEntries), redemptions, overridesList)
         },
         combine(
             lockStateFlow,
@@ -196,7 +207,7 @@ class KudozViewModel(
     ) { left, right, progress, meta ->
         val (profiles, selected, presets, filter) = left
         val (currentMonth, reportMonth, currentEntries, reportEntries, allCurrentEntries) = right
-        val (streakSummary, redemptions) = progress
+        val (streakSummary, redemptions, overridesList) = progress
         val (lockState, cloudAccount, settings) = meta
         val (isPinEnabled, isUnlocked) = lockState
         val (themeMode, reminderEnabled, celebration) = settings
@@ -204,15 +215,17 @@ class KudozViewModel(
         val scoresMap = allCurrentEntries
             .groupBy { it.profileId }
             .mapValues { (_, list) -> list.sumOf { it.points } }
+        val overridesMap = overridesList.associateBy { it.milestoneId }
 
         KudozUiState(
             profiles = profiles,
             selectedProfile = selected,
             currentMonth = currentMonth,
             reportMonth = reportMonth,
-            currentMonthSummary = selected?.let { MonthlySummary(currentMonth, it, currentEntries) },
-            reportMonthSummary = selected?.let { MonthlySummary(reportMonth, it, reportEntries) },
+            currentMonthSummary = selected?.let { MonthlySummary(currentMonth, it, currentEntries, overridesMap) },
+            reportMonthSummary = selected?.let { MonthlySummary(reportMonth, it, reportEntries, overridesMap) },
             profileNetScoresThisMonth = scoresMap,
+            milestoneOverrides = overridesMap,
             presets = presets,
             homeFilter = filter,
             streakSummary = streakSummary,
@@ -432,7 +445,9 @@ class KudozViewModel(
         avatarEmoji: String,
         accentColorHex: Long,
         monthlyGoal: Int,
-        rewardTitle: String
+        rewardTitle: String,
+        ageGroup: AgeGroup = AgeGroup.AGES_8_10,
+        explorerRealm: ExplorerRealm = ExplorerRealm.CONSTELLATIONS
     ) {
         val trimmedName = name.trim()
         if (trimmedName.isEmpty()) return
@@ -443,7 +458,9 @@ class KudozViewModel(
                     avatarEmoji = avatarEmoji,
                     accentColorHex = accentColorHex,
                     monthlyGoal = monthlyGoal.coerceAtLeast(10),
-                    rewardTitle = rewardTitle.trim()
+                    rewardTitle = rewardTitle.trim(),
+                    ageGroup = ageGroup.name,
+                    milestoneTheme = explorerRealm.name
                 )
             )
             selectedProfileIdFlow.value = newId
@@ -465,6 +482,50 @@ class KudozViewModel(
         }
     }
 
+    fun updateProfileRealm(profile: KidProfile, newRealm: ExplorerRealm) {
+        if (profile.explorerRealmEnum == newRealm) return
+        viewModelScope.launch {
+            repository.updateProfile(profile.copy(milestoneTheme = newRealm.name))
+            triggerAutoCloudSync()
+        }
+    }
+
+    fun saveMilestoneOverride(
+        profileId: Long,
+        milestoneId: String,
+        name: String,
+        emoji: String,
+        requiredStars: Int,
+        fact: String,
+        lesson: String
+    ) {
+        val trimmedName = name.trim().take(80)
+        if (trimmedName.isEmpty() || requiredStars <= 0) return
+        viewModelScope.launch {
+            val existingId = uiState.value.milestoneOverrides[milestoneId]?.id ?: 0L
+            repository.saveMilestoneOverride(
+                MilestoneOverride(
+                    id = existingId,
+                    profileId = profileId,
+                    milestoneId = milestoneId,
+                    customName = trimmedName,
+                    customEmoji = emoji.trim().take(16).ifEmpty { "🌟" },
+                    customRequiredStars = requiredStars.coerceIn(1, 100_000),
+                    customFact = fact.trim().take(500),
+                    customLesson = lesson.trim().take(500)
+                )
+            )
+            triggerAutoCloudSync()
+        }
+    }
+
+    fun resetMilestoneOverride(profileId: Long, milestoneId: String) {
+        viewModelScope.launch {
+            repository.resetMilestoneOverride(profileId, milestoneId)
+            triggerAutoCloudSync()
+        }
+    }
+
     fun deleteProfile(profile: KidProfile) {
         viewModelScope.launch {
             repository.deleteProfile(profile)
@@ -481,7 +542,8 @@ class KudozViewModel(
         notes: String,
         timestamp: Long = System.currentTimeMillis()
     ) {
-        val profileId = uiState.value.selectedProfile?.id ?: return
+        val selectedProfile = uiState.value.selectedProfile ?: return
+        val profileId = selectedProfile.id
         val trimmedTitle = title.trim()
         if (trimmedTitle.isEmpty() || points == 0) return
         viewModelScope.launch {
@@ -503,14 +565,12 @@ class KudozViewModel(
             )
 
             if (points > 0) {
-                val newNetScore = oldNetScore + points
-                val newlyUnlocked = ConstellationCatalog
-                    .getConstellationsForMonth(entryMonth.monthValue)
-                    .filter { it.requiredStars in (oldNetScore + 1)..newNetScore }
-                    .maxByOrNull { it.requiredStars }
-                if (newlyUnlocked != null) {
-                    celebrationMilestoneFlow.value = CelebrationMilestone(newlyUnlocked, newNetScore)
-                }
+                checkMilestoneCelebration(
+                    profile = selectedProfile,
+                    monthValue = entryMonth.monthValue,
+                    oldNetScore = oldNetScore,
+                    newNetScore = oldNetScore + points
+                )
             }
             triggerAutoCloudSync()
         }
@@ -535,15 +595,42 @@ class KudozViewModel(
             val afterEntries = repository.getEntriesForMonthOnce(entry.profileId, entryMonth)
             val newNetScore = afterEntries.sumOf { it.points }
             if (newNetScore > oldNetScore) {
-                val newlyUnlocked = ConstellationCatalog
-                    .getConstellationsForMonth(entryMonth.monthValue)
-                    .filter { it.requiredStars in (oldNetScore + 1)..newNetScore }
-                    .maxByOrNull { it.requiredStars }
-                if (newlyUnlocked != null) {
-                    celebrationMilestoneFlow.value = CelebrationMilestone(newlyUnlocked, newNetScore)
-                }
+                val profile = uiState.value.profiles.find { it.id == entry.profileId }
+                checkMilestoneCelebration(
+                    profile = profile,
+                    monthValue = entryMonth.monthValue,
+                    oldNetScore = oldNetScore,
+                    newNetScore = newNetScore
+                )
             }
             triggerAutoCloudSync()
+        }
+    }
+
+    private fun checkMilestoneCelebration(
+        profile: KidProfile?,
+        monthValue: Int,
+        oldNetScore: Int,
+        newNetScore: Int
+    ) {
+        if (profile == null || newNetScore <= oldNetScore) return
+        val realm = profile.explorerRealmEnum
+        val ageGroup = profile.ageGroupEnum
+        val overrides = if (uiState.value.selectedProfile?.id == profile.id) {
+            uiState.value.milestoneOverrides
+        } else {
+            emptyMap()
+        }
+        val newlyUnlocked = ExplorerCatalog
+            .getMilestonesForMonth(realm, ageGroup, monthValue, overrides)
+            .filter { it.requiredStars in (oldNetScore + 1)..newNetScore }
+            .maxByOrNull { it.requiredStars }
+        if (newlyUnlocked != null) {
+            celebrationMilestoneFlow.value = CelebrationMilestone(
+                milestone = newlyUnlocked,
+                ageGroup = ageGroup,
+                score = newNetScore
+            )
         }
     }
 

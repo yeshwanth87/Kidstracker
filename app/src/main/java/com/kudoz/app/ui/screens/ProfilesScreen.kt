@@ -192,6 +192,11 @@ fun ProfilesScreen(
                                 color = if (score >= 0) GoodGreen else UnwantedRed,
                                 fontWeight = FontWeight.SemiBold
                             )
+                            Text(
+                                text = "${profile.explorerRealmEnum.emoji} ${profile.explorerRealmEnum.shortTitle} • ${profile.ageGroupEnum.shortLabel}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                             if (profile.rewardTitle.isNotBlank()) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
