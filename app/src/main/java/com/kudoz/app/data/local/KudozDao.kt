@@ -11,6 +11,7 @@ import com.kudoz.app.data.model.BehaviorEntry
 import com.kudoz.app.data.model.BehaviorPreset
 import com.kudoz.app.data.model.KidProfile
 import com.kudoz.app.data.model.MilestoneOverride
+import com.kudoz.app.data.model.RewardItem
 import com.kudoz.app.data.model.RewardRedemption
 import kotlinx.coroutines.flow.Flow
 
@@ -167,6 +168,28 @@ interface KudozDao {
     @Query("DELETE FROM milestone_overrides")
     suspend fun deleteAllOverrides(): Int
 
+    // --- Reward Shop Items ---
+    @Query("SELECT * FROM reward_items WHERE profileId = :profileId ORDER BY starCost ASC, createdAt ASC")
+    fun getRewardItemsForProfile(profileId: Long): Flow<List<RewardItem>>
+
+    @Query("SELECT * FROM reward_items ORDER BY starCost ASC, createdAt ASC")
+    suspend fun getAllRewardItemsOnce(): List<RewardItem>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertRewardItem(item: RewardItem): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertRewardItems(items: List<RewardItem>)
+
+    @Update
+    suspend fun updateRewardItem(item: RewardItem)
+
+    @Delete
+    suspend fun deleteRewardItem(item: RewardItem)
+
+    @Query("DELETE FROM reward_items")
+    suspend fun deleteAllRewardItems(): Int
+
     // --- Full Restore Transaction ---
     @Transaction
     suspend fun replaceAllData(
@@ -174,8 +197,10 @@ interface KudozDao {
         entries: List<BehaviorEntry>,
         presets: List<BehaviorPreset>,
         redemptions: List<RewardRedemption> = emptyList(),
-        milestoneOverrides: List<MilestoneOverride> = emptyList()
+        milestoneOverrides: List<MilestoneOverride> = emptyList(),
+        rewardItems: List<RewardItem> = emptyList()
     ) {
+        deleteAllRewardItems()
         deleteAllOverrides()
         deleteAllRedemptions()
         deleteAllEntries()
@@ -195,6 +220,10 @@ interface KudozDao {
         val validOverrides = milestoneOverrides.filter { it.profileId in validProfileIds }
         if (validOverrides.isNotEmpty()) {
             insertOverrides(validOverrides)
+        }
+        val validRewardItems = rewardItems.filter { it.profileId in validProfileIds }
+        if (validRewardItems.isNotEmpty()) {
+            insertRewardItems(validRewardItems)
         }
         if (presets.isNotEmpty()) {
             deleteAllPresets()

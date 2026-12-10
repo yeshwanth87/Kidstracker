@@ -10,6 +10,7 @@ import com.kudoz.app.data.model.BehaviorEntry
 import com.kudoz.app.data.model.BehaviorPreset
 import com.kudoz.app.data.model.KidProfile
 import com.kudoz.app.data.model.MilestoneOverride
+import com.kudoz.app.data.model.RewardItem
 import com.kudoz.app.data.model.RewardRedemption
 
 @Database(
@@ -18,9 +19,10 @@ import com.kudoz.app.data.model.RewardRedemption
         BehaviorEntry::class,
         BehaviorPreset::class,
         RewardRedemption::class,
-        MilestoneOverride::class
+        MilestoneOverride::class,
+        RewardItem::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class KudozDatabase : RoomDatabase() {
@@ -83,6 +85,36 @@ abstract class KudozDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `behavior_presets` ADD COLUMN `isDailyQuest` INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    "UPDATE `behavior_presets` SET `isDailyQuest` = 1 WHERE `title` IN ('Finished Homework', 'Cleaned Room', 'Brushed Teeth', 'Bedtime on Time', 'Reading Time')"
+                )
+                db.execSQL(
+                    "ALTER TABLE `reward_redemptions` ADD COLUMN `pointsSpent` INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `reward_items` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `profileId` INTEGER NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `emoji` TEXT NOT NULL,
+                        `starCost` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        FOREIGN KEY(`profileId`) REFERENCES `kid_profiles`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_reward_items_profileId` ON `reward_items` (`profileId`)"
+                )
+            }
+        }
+
         fun getInstance(context: Context): KudozDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -90,7 +122,7 @@ abstract class KudozDatabase : RoomDatabase() {
                     KudozDatabase::class.java,
                     "kudoz_database"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }

@@ -7,6 +7,7 @@ import com.kudoz.app.data.model.BehaviorPreset
 import com.kudoz.app.data.model.ExplorerRealm
 import com.kudoz.app.data.model.KidProfile
 import com.kudoz.app.data.model.MilestoneOverride
+import com.kudoz.app.data.model.RewardItem
 import com.kudoz.app.data.model.RewardRedemption
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -61,7 +62,7 @@ class DataExporterTest {
             BehaviorEntry(id = 5L, profileId = 1L, title = "Cleaned Room", points = 20, notes = "Spotless!")
         )
         val presets = listOf(
-            BehaviorPreset(id = 2L, title = "Reading", defaultPoints = 10, emoji = "📖")
+            BehaviorPreset(id = 2L, title = "Reading", defaultPoints = 10, emoji = "📖", isDailyQuest = true)
         )
         val redemptions = listOf(
             RewardRedemption(
@@ -70,7 +71,8 @@ class DataExporterTest {
                 yearMonth = "2026-11",
                 rewardTitle = "Park Trip",
                 starsTarget = 120,
-                starsAchieved = 135
+                starsAchieved = 135,
+                pointsSpent = 30
             )
         )
         val overrides = listOf(
@@ -85,8 +87,17 @@ class DataExporterTest {
                 customLesson = "Stay curious."
             )
         )
+        val rewardItems = listOf(
+            RewardItem(
+                id = 12L,
+                profileId = 1L,
+                title = "Ice Cream Cone",
+                emoji = "🍦",
+                starCost = 25
+            )
+        )
 
-        val json = DataExporter.buildBackupJson(profiles, entries, presets, redemptions, overrides)
+        val json = DataExporter.buildBackupJson(profiles, entries, presets, redemptions, overrides, rewardItems)
         val parsed = DataExporter.parseBackupJson(json)
 
         assertEquals(1, parsed.profiles.size)
@@ -98,12 +109,17 @@ class DataExporterTest {
         assertEquals("Spotless!", parsed.entries.first().notes)
         assertEquals(1, parsed.presets.size)
         assertEquals("Reading", parsed.presets.first().title)
+        assertTrue(parsed.presets.first().isDailyQuest)
         assertEquals(1, parsed.redemptions.size)
         assertEquals("2026-11", parsed.redemptions.first().yearMonth)
         assertEquals(135, parsed.redemptions.first().starsAchieved)
+        assertEquals(30, parsed.redemptions.first().pointsSpent)
         assertEquals(1, parsed.milestoneOverrides.size)
         assertEquals("Rexy Buddy", parsed.milestoneOverrides.first().customName)
         assertEquals(15, parsed.milestoneOverrides.first().customRequiredStars)
+        assertEquals(1, parsed.rewardItems.size)
+        assertEquals("Ice Cream Cone", parsed.rewardItems.first().title)
+        assertEquals(25, parsed.rewardItems.first().starCost)
     }
 
     @Test

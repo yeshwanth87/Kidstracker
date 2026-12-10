@@ -10,6 +10,7 @@ import com.kudoz.app.data.model.BehaviorPreset
 import com.kudoz.app.data.model.ExplorerRealm
 import com.kudoz.app.data.model.KidProfile
 import com.kudoz.app.data.model.MilestoneOverride
+import com.kudoz.app.data.model.RewardItem
 import com.kudoz.app.data.model.RewardRedemption
 import org.json.JSONArray
 import org.json.JSONObject
@@ -24,7 +25,8 @@ data class KudozBackupData(
     val entries: List<BehaviorEntry>,
     val presets: List<BehaviorPreset>,
     val redemptions: List<RewardRedemption> = emptyList(),
-    val milestoneOverrides: List<MilestoneOverride> = emptyList()
+    val milestoneOverrides: List<MilestoneOverride> = emptyList(),
+    val rewardItems: List<RewardItem> = emptyList()
 )
 
 object DataExporter {
@@ -63,10 +65,11 @@ object DataExporter {
         entries: List<BehaviorEntry>,
         presets: List<BehaviorPreset>,
         redemptions: List<RewardRedemption> = emptyList(),
-        milestoneOverrides: List<MilestoneOverride> = emptyList()
+        milestoneOverrides: List<MilestoneOverride> = emptyList(),
+        rewardItems: List<RewardItem> = emptyList()
     ): String {
         val root = JSONObject()
-        root.put("schemaVersion", 3)
+        root.put("schemaVersion", 4)
         root.put("exportedAt", System.currentTimeMillis())
 
         val profilesArray = JSONArray()
@@ -110,6 +113,7 @@ object DataExporter {
                     put("title", pr.title)
                     put("defaultPoints", pr.defaultPoints)
                     put("emoji", pr.emoji)
+                    put("isDailyQuest", pr.isDailyQuest)
                 }
             )
         }
@@ -126,6 +130,7 @@ object DataExporter {
                     put("starsTarget", r.starsTarget)
                     put("starsAchieved", r.starsAchieved)
                     put("redeemedAt", r.redeemedAt)
+                    put("pointsSpent", r.pointsSpent)
                 }
             )
         }
@@ -147,6 +152,21 @@ object DataExporter {
             )
         }
         root.put("milestoneOverrides", overridesArray)
+
+        val rewardItemsArray = JSONArray()
+        rewardItems.forEach { item ->
+            rewardItemsArray.put(
+                JSONObject().apply {
+                    put("id", item.id)
+                    put("profileId", item.profileId)
+                    put("title", item.title)
+                    put("emoji", item.emoji)
+                    put("starCost", item.starCost)
+                    put("createdAt", item.createdAt)
+                }
+            )
+        }
+        root.put("rewardItems", rewardItemsArray)
 
         return root.toString(2)
     }
@@ -198,7 +218,8 @@ object DataExporter {
                     id = obj.optLong("id", 0L),
                     title = obj.getString("title"),
                     defaultPoints = obj.getInt("defaultPoints"),
-                    emoji = obj.optString("emoji", "⭐")
+                    emoji = obj.optString("emoji", "⭐"),
+                    isDailyQuest = obj.optBoolean("isDailyQuest", false)
                 )
             )
         }
@@ -215,7 +236,8 @@ object DataExporter {
                     rewardTitle = obj.getString("rewardTitle"),
                     starsTarget = obj.optInt("starsTarget", 100),
                     starsAchieved = obj.optInt("starsAchieved", 100),
-                    redeemedAt = obj.optLong("redeemedAt", System.currentTimeMillis())
+                    redeemedAt = obj.optLong("redeemedAt", System.currentTimeMillis()),
+                    pointsSpent = obj.optInt("pointsSpent", 0)
                 )
             )
         }
@@ -238,12 +260,29 @@ object DataExporter {
             )
         }
 
+        val rewardItems = mutableListOf<RewardItem>()
+        val rewardItemsArray = root.optJSONArray("rewardItems") ?: JSONArray()
+        for (i in 0 until rewardItemsArray.length()) {
+            val obj = rewardItemsArray.getJSONObject(i)
+            rewardItems.add(
+                RewardItem(
+                    id = obj.optLong("id", 0L),
+                    profileId = obj.getLong("profileId"),
+                    title = obj.getString("title"),
+                    emoji = obj.optString("emoji", "🎁"),
+                    starCost = obj.optInt("starCost", 20),
+                    createdAt = obj.optLong("createdAt", System.currentTimeMillis())
+                )
+            )
+        }
+
         return KudozBackupData(
             profiles = profiles,
             entries = entries,
             presets = presets,
             redemptions = redemptions,
-            milestoneOverrides = overrides
+            milestoneOverrides = overrides,
+            rewardItems = rewardItems
         )
     }
 

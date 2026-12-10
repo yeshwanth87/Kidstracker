@@ -13,6 +13,7 @@ import com.kudoz.app.data.model.BehaviorPreset
 import com.kudoz.app.data.model.ExplorerRealm
 import com.kudoz.app.data.model.KidProfile
 import com.kudoz.app.data.model.MilestoneOverride
+import com.kudoz.app.data.model.RewardItem
 import com.kudoz.app.data.model.RewardRedemption
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -137,7 +138,8 @@ class CloudSyncManager {
                             "id" to pr.id,
                             "title" to pr.title.trim().take(120).ifEmpty { "Habit" },
                             "defaultPoints" to pr.defaultPoints.coerceIn(-1000, 1000),
-                            "emoji" to pr.emoji.take(16).ifEmpty { "⭐" }
+                            "emoji" to pr.emoji.take(16).ifEmpty { "⭐" },
+                            "isDailyQuest" to pr.isDailyQuest
                         )
                     }
             )
@@ -157,7 +159,8 @@ class CloudSyncManager {
                                 "rewardTitle" to r.rewardTitle.trim().take(120),
                                 "starsTarget" to r.starsTarget.coerceIn(1, 100_000),
                                 "starsAchieved" to r.starsAchieved.coerceIn(-100_000, 1_000_000),
-                                "redeemedAt" to r.redeemedAt.coerceAtLeast(0L)
+                                "redeemedAt" to r.redeemedAt.coerceAtLeast(0L),
+                                "pointsSpent" to r.pointsSpent.coerceIn(0, 100_000)
                             )
                         }
                 )
@@ -180,6 +183,26 @@ class CloudSyncManager {
                                 "customRequiredStars" to ov.customRequiredStars.coerceIn(1, 100_000),
                                 "customFact" to ov.customFact.trim().take(500),
                                 "customLesson" to ov.customLesson.trim().take(500)
+                            )
+                        }
+                )
+            }
+
+            // Best-effort sync for Reward Shop items (v1.4.0+)
+            runCatching {
+                syncSubcollection(
+                    parentDoc = userDoc,
+                    subcollectionName = "rewardItems",
+                    desiredDocs = backup.rewardItems
+                        .filter { it.title.isNotBlank() && it.id > 0 }
+                        .associate { item ->
+                            item.id.toString() to mapOf(
+                                "id" to item.id,
+                                "profileId" to item.profileId,
+                                "title" to item.title.trim().take(100),
+                                "emoji" to item.emoji.take(16).ifEmpty { "🎁" },
+                                "starCost" to item.starCost.coerceIn(1, 100_000),
+                                "createdAt" to item.createdAt.coerceAtLeast(0L)
                             )
                         }
                 )
@@ -243,7 +266,8 @@ class CloudSyncManager {
                     id = id,
                     title = title,
                     defaultPoints = defaultPoints,
-                    emoji = doc.getString("emoji") ?: "⭐"
+                    emoji = doc.getString("emoji") ?: "⭐",
+                    isDailyQuest = doc.getBoolean("isDailyQuest") ?: false
                 )
             }
 
@@ -261,7 +285,8 @@ class CloudSyncManager {
                         rewardTitle = rewardTitle,
                         starsTarget = (doc.getLong("starsTarget") ?: 100L).toInt(),
                         starsAchieved = (doc.getLong("starsAchieved") ?: 100L).toInt(),
-                        redeemedAt = doc.getLong("redeemedAt") ?: System.currentTimeMillis()
+                        redeemedAt = doc.getLong("redeemedAt") ?: System.currentTimeMillis(),
+                        pointsSpent = (doc.getLong("pointsSpent") ?: 0L).toInt()
                     )
                 }
             }.getOrDefault(emptyList())
@@ -286,6 +311,23 @@ class CloudSyncManager {
                 }
             }.getOrDefault(emptyList())
 
+            val rewardItems = runCatching {
+                val rewardsSnap = userDoc.collection("rewardItems").get().await()
+                rewardsSnap.documents.mapNotNull { doc ->
+                    val id = doc.getLong("id") ?: return@mapNotNull null
+                    val profileId = doc.getLong("profileId") ?: return@mapNotNull null
+                    val title = doc.getString("title") ?: return@mapNotNull null
+                    RewardItem(
+                        id = id,
+                        profileId = profileId,
+                        title = title,
+                        emoji = doc.getString("emoji") ?: "🎁",
+                        starCost = (doc.getLong("starCost") ?: 20L).toInt(),
+                        createdAt = doc.getLong("createdAt") ?: System.currentTimeMillis()
+                    )
+                }
+            }.getOrDefault(emptyList())
+
             _accountState.value = _accountState.value.copy(
                 isSyncing = false,
                 lastSyncMillis = System.currentTimeMillis()
@@ -295,7 +337,8 @@ class CloudSyncManager {
                 entries = entries,
                 presets = presets,
                 redemptions = redemptions,
-                milestoneOverrides = milestoneOverrides
+                milestoneOverrides = milestoneOverrides,
+                rewardItems = rewardItems
             )
         } catch (t: Throwable) {
             _accountState.value = _accountState.value.copy(isSyncing = false)
@@ -309,6 +352,7 @@ class CloudSyncManager {
 
         _accountState.value = _accountState.value.copy(isSyncing = true)
         try {
+            runCatching { deleteAllInSubcollection(userDoc, "rewardItems") }
             runCatching { deleteAllInSubcollection(userDoc, "milestoneOverrides") }
             runCatching { deleteAllInSubcollection(userDoc, "redemptions") }
             deleteAllInSubcollection(userDoc, "entries")

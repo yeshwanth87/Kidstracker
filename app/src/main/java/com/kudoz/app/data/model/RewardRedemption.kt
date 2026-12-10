@@ -25,5 +25,6 @@ data class RewardRedemption(
     val rewardTitle: String,
     val starsTarget: Int,
     val starsAchieved: Int,
-    val redeemedAt: Long = System.currentTimeMillis()
+    val redeemedAt: Long = System.currentTimeMillis(),
+    val pointsSpent: Int = 0
 )

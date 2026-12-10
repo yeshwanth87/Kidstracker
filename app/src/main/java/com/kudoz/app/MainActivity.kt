@@ -1,5 +1,6 @@
 package com.kudoz.app
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -8,17 +9,23 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.kudoz.app.ui.KudozApp
 import com.kudoz.app.ui.theme.KudozTheme
 import com.kudoz.app.ui.viewmodel.KudozViewModel
+import com.kudoz.app.widget.KudozWidgetProvider
 
 class MainActivity : ComponentActivity() {
+    private var quickAddStarsRequest by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        quickAddStarsRequest = intent?.getBooleanExtra(KudozWidgetProvider.EXTRA_QUICK_ADD_STARS, false) == true
 
         val app = application as KudozApplication
 
@@ -38,9 +45,21 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    KudozApp(viewModel = viewModel)
+                    KudozApp(
+                        viewModel = viewModel,
+                        initialQuickAddStars = quickAddStarsRequest,
+                        onQuickAddHandled = { quickAddStarsRequest = false }
+                    )
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(KudozWidgetProvider.EXTRA_QUICK_ADD_STARS, false)) {
+            quickAddStarsRequest = true
         }
     }
 }

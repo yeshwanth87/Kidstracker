@@ -82,6 +82,7 @@ fun ProfilesScreen(
     onImportJsonClick: () -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit = {},
     onToggleReminder: (Boolean) -> Unit = {},
+    onToggleSound: (Boolean) -> Unit = {},
     onPrivacyPolicyClick: () -> Unit = {},
     appVersionLabel: String = "1.2.0",
     modifier: Modifier = Modifier
@@ -648,6 +649,30 @@ fun ProfilesScreen(
                         Switch(
                             checked = uiState.isReminderEnabled,
                             onCheckedChange = onToggleReminder
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(text = "🔔", fontSize = 20.sp)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Celebration Chimes",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Play a cheerful sound when unlocking milestones or treats",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = uiState.isSoundEnabled,
+                            onCheckedChange = onToggleSound
                         )
                     }
                 }

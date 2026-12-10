@@ -12,12 +12,16 @@ import com.kudoz.app.data.local.ThemeMode
 import com.kudoz.app.data.model.AgeGroup
 import com.kudoz.app.data.model.BehaviorEntry
 import com.kudoz.app.data.model.BehaviorPreset
+import com.kudoz.app.data.model.DailyActivityPoint
 import com.kudoz.app.data.model.ExplorerCatalog
 import com.kudoz.app.data.model.ExplorerMilestone
 import com.kudoz.app.data.model.ExplorerRealm
+import com.kudoz.app.data.model.InsightsCalculator
 import com.kudoz.app.data.model.KidProfile
 import com.kudoz.app.data.model.MilestoneOverride
+import com.kudoz.app.data.model.MonthlyScrapbookGroup
 import com.kudoz.app.data.model.MonthlySummary
+import com.kudoz.app.data.model.RewardItem
 import com.kudoz.app.data.model.RewardRedemption
 import com.kudoz.app.data.model.StreakCalculator
 import com.kudoz.app.data.model.StreakSummary
@@ -54,6 +58,11 @@ data class KudozUiState(
     val reportMonthSummary: MonthlySummary? = null,
     val profileNetScoresThisMonth: Map<Long, Int> = emptyMap(),
     val milestoneOverrides: Map<String, MilestoneOverride> = emptyMap(),
+    val rewardItems: List<RewardItem> = emptyList(),
+    val availableStarWallet: Int = 0,
+    val todayLoggedQuestTitles: Set<String> = emptySet(),
+    val weeklyActivityPoints: List<DailyActivityPoint> = emptyList(),
+    val yearlyScrapbookGroups: List<MonthlyScrapbookGroup> = emptyList(),
     val presets: List<BehaviorPreset> = emptyList(),
     val homeFilter: EntryFilter = EntryFilter.ALL,
     val streakSummary: StreakSummary = StreakSummary(),
@@ -61,11 +70,18 @@ data class KudozUiState(
     val celebrationMilestone: CelebrationMilestone? = null,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val isReminderEnabled: Boolean = false,
+    val isSoundEnabled: Boolean = true,
+    val hasCompletedOnboarding: Boolean = true,
     val isParentPinEnabled: Boolean = false,
     val isParentUnlocked: Boolean = true,
     val cloudAccount: CloudAccountState = CloudAccountState(),
     val isLoading: Boolean = true
 ) {
+    val dailyQuests: List<BehaviorPreset>
+        get() = presets.filter { it.isPositive && it.isDailyQuest }
+
+    val totalYearlyUnlocked: Int
+        get() = yearlyScrapbookGroups.sumOf { it.unlockedMilestones.size }
     val filteredHomeEntries: List<BehaviorEntry>
         get() {
             val all = currentMonthSummary?.entries.orEmpty()
@@ -80,14 +96,14 @@ data class KudozUiState(
         get() {
             val pid = selectedProfile?.id ?: return null
             val ymKey = currentMonth.toString()
-            return redemptions.find { it.profileId == pid && it.yearMonth == ymKey }
+            return redemptions.find { it.profileId == pid && it.yearMonth == ymKey && it.pointsSpent == 0 }
         }
 
     val reportMonthRedemption: RewardRedemption?
         get() {
             val pid = selectedProfile?.id ?: return null
             val ymKey = reportMonth.toString()
-            return redemptions.find { it.profileId == pid && it.yearMonth == ymKey }
+            return redemptions.find { it.profileId == pid && it.yearMonth == ymKey && it.pointsSpent == 0 }
         }
 }
 
@@ -101,7 +117,9 @@ class KudozViewModel(
 
     private val currentMonthFlow = MutableStateFlow(YearMonth.now())
     private val reportMonthFlow = MutableStateFlow(YearMonth.now())
-    private val selectedProfileIdFlow = MutableStateFlow<Long?>(null)
+    private val selectedProfileIdFlow = MutableStateFlow(
+        appPreferences.getSelectedProfileId().takeIf { it > 0L }
+    )
     private val homeFilterFlow = MutableStateFlow(EntryFilter.ALL)
     private val sessionUnlockedFlow = MutableStateFlow(!pinPreferences.isPinEnabled.value)
     private val celebrationMilestoneFlow = MutableStateFlow<CelebrationMilestone?>(null)
@@ -157,6 +175,11 @@ class KudozViewModel(
         else repository.getOverridesForProfile(profile.id)
     }
 
+    private val rewardItemsForProfileFlow = selectedProfileFlow.flatMapLatest { profile ->
+        if (profile == null) flowOf(emptyList())
+        else repository.getRewardItemsForProfile(profile.id)
+    }
+
     private val lockStateFlow = combine(
         pinPreferences.isPinEnabled,
         sessionUnlockedFlow
@@ -167,9 +190,11 @@ class KudozViewModel(
     private val settingsAndCelebrationFlow = combine(
         appPreferences.themeMode,
         appPreferences.isReminderEnabled,
+        appPreferences.isSoundEnabled,
+        appPreferences.hasCompletedOnboarding,
         celebrationMilestoneFlow
-    ) { themeMode, reminderEnabled, celebration ->
-        Triple(themeMode, reminderEnabled, celebration)
+    ) { themeMode, reminderEnabled, soundEnabled, onboardingDone, celebration ->
+        Quintuple(themeMode, reminderEnabled, soundEnabled, onboardingDone, celebration)
     }
 
     val uiState: StateFlow<KudozUiState> = combine(
@@ -193,9 +218,10 @@ class KudozViewModel(
         combine(
             allSelectedProfileEntriesFlow,
             redemptionsForProfileFlow,
-            overridesForProfileFlow
-        ) { allEntries, redemptions, overridesList ->
-            Triple(StreakCalculator.calculate(allEntries), redemptions, overridesList)
+            overridesForProfileFlow,
+            rewardItemsForProfileFlow
+        ) { allEntries, redemptions, overridesList, rewardItems ->
+            Quadruple(allEntries, redemptions, overridesList, rewardItems)
         },
         combine(
             lockStateFlow,
@@ -207,15 +233,23 @@ class KudozViewModel(
     ) { left, right, progress, meta ->
         val (profiles, selected, presets, filter) = left
         val (currentMonth, reportMonth, currentEntries, reportEntries, allCurrentEntries) = right
-        val (streakSummary, redemptions, overridesList) = progress
+        val (allEntries, redemptions, overridesList, rewardItems) = progress
         val (lockState, cloudAccount, settings) = meta
         val (isPinEnabled, isUnlocked) = lockState
-        val (themeMode, reminderEnabled, celebration) = settings
+        val (themeMode, reminderEnabled, soundEnabled, onboardingDone, celebration) = settings
 
         val scoresMap = allCurrentEntries
             .groupBy { it.profileId }
             .mapValues { (_, list) -> list.sumOf { it.points } }
         val overridesMap = overridesList.associateBy { it.milestoneId }
+        val streakSummary = StreakCalculator.calculate(allEntries)
+        val wallet = InsightsCalculator.computeSpendableStarWallet(allEntries, redemptions)
+        val todayTitles = InsightsCalculator.computeTodayLoggedTitles(currentEntries)
+        val weeklyPoints = InsightsCalculator.computeWeeklyActivity(allEntries)
+        val scrapbookGroups = selected?.let {
+            InsightsCalculator.computeYearlyScrapbook(it, allEntries, overridesMap)
+        }.orEmpty()
+        val effectiveOnboardingDone = onboardingDone || profiles.isNotEmpty()
 
         KudozUiState(
             profiles = profiles,
@@ -226,6 +260,11 @@ class KudozViewModel(
             reportMonthSummary = selected?.let { MonthlySummary(reportMonth, it, reportEntries, overridesMap) },
             profileNetScoresThisMonth = scoresMap,
             milestoneOverrides = overridesMap,
+            rewardItems = rewardItems,
+            availableStarWallet = wallet,
+            todayLoggedQuestTitles = todayTitles,
+            weeklyActivityPoints = weeklyPoints,
+            yearlyScrapbookGroups = scrapbookGroups,
             presets = presets,
             homeFilter = filter,
             streakSummary = streakSummary,
@@ -233,6 +272,8 @@ class KudozViewModel(
             celebrationMilestone = celebration,
             themeMode = themeMode,
             isReminderEnabled = reminderEnabled,
+            isSoundEnabled = soundEnabled,
+            hasCompletedOnboarding = effectiveOnboardingDone,
             isParentPinEnabled = isPinEnabled,
             isParentUnlocked = isUnlocked,
             cloudAccount = cloudAccount,
@@ -244,19 +285,29 @@ class KudozViewModel(
         initialValue = KudozUiState(
             themeMode = appPreferences.themeMode.value,
             isReminderEnabled = appPreferences.isReminderEnabled.value,
+            isSoundEnabled = appPreferences.isSoundEnabled.value,
+            hasCompletedOnboarding = appPreferences.hasCompletedOnboarding.value,
             isParentPinEnabled = pinPreferences.isPinEnabled.value,
             isParentUnlocked = !pinPreferences.isPinEnabled.value,
             cloudAccount = cloudSyncManager.accountState.value
         )
     )
 
-    // --- Theme, Reminder & Celebration Controls ---
+    // --- Theme, Reminder, Sound & Celebration Controls ---
     fun setThemeMode(mode: ThemeMode) {
         appPreferences.setThemeMode(mode)
     }
 
     fun setReminderEnabled(enabled: Boolean) {
         appPreferences.setReminderEnabled(enabled)
+    }
+
+    fun setSoundEnabled(enabled: Boolean) {
+        appPreferences.setSoundEnabled(enabled)
+    }
+
+    fun completeOnboarding() {
+        appPreferences.setOnboardingCompleted()
     }
 
     fun dismissCelebration() {
@@ -405,7 +456,9 @@ class KudozViewModel(
             profiles = snapshot.profiles,
             entries = snapshot.entries,
             presets = snapshot.presets,
-            redemptions = snapshot.redemptions
+            redemptions = snapshot.redemptions,
+            milestoneOverrides = snapshot.milestoneOverrides,
+            rewardItems = snapshot.rewardItems
         )
     }
 
@@ -423,6 +476,7 @@ class KudozViewModel(
     // --- Profiles & Entries ---
     fun selectProfile(profileId: Long) {
         selectedProfileIdFlow.value = profileId
+        appPreferences.setSelectedProfileId(profileId)
     }
 
     fun setHomeFilter(filter: EntryFilter) {
@@ -464,6 +518,7 @@ class KudozViewModel(
                 )
             )
             selectedProfileIdFlow.value = newId
+            appPreferences.setSelectedProfileId(newId)
             triggerAutoCloudSync()
         }
     }
@@ -639,7 +694,7 @@ class KudozViewModel(
         if (rewardTitle.isEmpty() || !summary.goalReached) return
         val ymKey = summary.yearMonth.toString()
         val alreadyRedeemed = uiState.value.redemptions.any {
-            it.profileId == summary.profile.id && it.yearMonth == ymKey
+            it.profileId == summary.profile.id && it.yearMonth == ymKey && it.pointsSpent == 0
         }
         if (alreadyRedeemed) return
         viewModelScope.launch {
@@ -670,7 +725,7 @@ class KudozViewModel(
         }
     }
 
-    fun addPreset(title: String, defaultPoints: Int, emoji: String) {
+    fun addPreset(title: String, defaultPoints: Int, emoji: String, isDailyQuest: Boolean = false) {
         val trimmed = title.trim()
         if (trimmed.isEmpty() || defaultPoints == 0) return
         viewModelScope.launch {
@@ -678,7 +733,72 @@ class KudozViewModel(
                 BehaviorPreset(
                     title = trimmed,
                     defaultPoints = defaultPoints,
-                    emoji = emoji.ifBlank { if (defaultPoints > 0) "⭐" else "⚡" }
+                    emoji = emoji.ifBlank { if (defaultPoints > 0) "⭐" else "⚡" },
+                    isDailyQuest = defaultPoints > 0 && isDailyQuest
+                )
+            )
+            triggerAutoCloudSync()
+        }
+    }
+
+    fun checkOffDailyQuest(preset: BehaviorPreset) {
+        if (preset.defaultPoints <= 0) return
+        addEntry(
+            title = preset.title,
+            points = preset.defaultPoints,
+            notes = "Daily Quest"
+        )
+    }
+
+    fun addRewardItem(profileId: Long, title: String, emoji: String, starCost: Int) {
+        val trimmed = title.trim().take(100)
+        if (trimmed.isEmpty() || starCost <= 0) return
+        viewModelScope.launch {
+            repository.addRewardItem(
+                RewardItem(
+                    profileId = profileId,
+                    title = trimmed,
+                    emoji = emoji.ifBlank { "🎁" },
+                    starCost = starCost.coerceIn(1, 100_000)
+                )
+            )
+            triggerAutoCloudSync()
+        }
+    }
+
+    fun updateRewardItem(item: RewardItem) {
+        val trimmed = item.title.trim().take(100)
+        if (trimmed.isEmpty() || item.starCost <= 0) return
+        viewModelScope.launch {
+            repository.updateRewardItem(
+                item.copy(
+                    title = trimmed,
+                    emoji = item.emoji.ifBlank { "🎁" },
+                    starCost = item.starCost.coerceIn(1, 100_000)
+                )
+            )
+            triggerAutoCloudSync()
+        }
+    }
+
+    fun deleteRewardItem(item: RewardItem) {
+        viewModelScope.launch {
+            repository.deleteRewardItem(item)
+            triggerAutoCloudSync()
+        }
+    }
+
+    fun redeemRewardShopItem(item: RewardItem, availableStars: Int) {
+        if (availableStars < item.starCost || item.starCost <= 0) return
+        viewModelScope.launch {
+            repository.addRedemption(
+                RewardRedemption(
+                    profileId = item.profileId,
+                    yearMonth = YearMonth.now().toString(),
+                    rewardTitle = "${item.emoji} ${item.title}".trim(),
+                    starsTarget = item.starCost,
+                    starsAchieved = availableStars,
+                    pointsSpent = item.starCost
                 )
             )
             triggerAutoCloudSync()

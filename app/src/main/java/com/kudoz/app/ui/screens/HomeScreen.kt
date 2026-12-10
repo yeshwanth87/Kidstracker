@@ -55,16 +55,21 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kudoz.app.data.model.BehaviorEntry
+import com.kudoz.app.data.model.BehaviorPreset
 import com.kudoz.app.data.model.ExplorerMilestone
 import com.kudoz.app.data.model.ExplorerRealm
 import com.kudoz.app.data.model.KidProfile
 import com.kudoz.app.data.model.MonthlySummary
+import com.kudoz.app.data.model.RewardItem
 import com.kudoz.app.data.model.RewardRedemption
 import com.kudoz.app.data.model.StreakSummary
 import com.kudoz.app.ui.components.BehaviorEntryCard
+import com.kudoz.app.ui.components.DailyQuestsCard
 import com.kudoz.app.ui.components.EditMilestoneDialog
 import com.kudoz.app.ui.components.ExplorerAtlasDialog
+import com.kudoz.app.ui.components.ExplorerScrapbookDialog
 import com.kudoz.app.ui.components.MilestoneUnlockedDialog
+import com.kudoz.app.ui.components.RewardShopCard
 import com.kudoz.app.ui.theme.GoodGreen
 import com.kudoz.app.ui.theme.KudozAmber
 import com.kudoz.app.ui.theme.KudozNavy
@@ -87,6 +92,12 @@ fun HomeScreen(
     onSwitchRealm: (ExplorerRealm) -> Unit = {},
     onSaveOverride: (milestoneId: String, name: String, emoji: String, requiredStars: Int, fact: String, lesson: String) -> Unit = { _, _, _, _, _, _ -> },
     onResetOverride: (milestoneId: String) -> Unit = {},
+    onCheckOffQuest: (BehaviorPreset) -> Unit = {},
+    onManageQuests: () -> Unit = {},
+    onAddRewardItem: () -> Unit = {},
+    onEditRewardItem: (RewardItem) -> Unit = {},
+    onDeleteRewardItem: (RewardItem) -> Unit = {},
+    onRedeemRewardItem: (RewardItem) -> Unit = {},
     onRequestParentAuth: (onAuthorized: () -> Unit) -> Unit = { it() },
     modifier: Modifier = Modifier
 ) {
@@ -111,7 +122,9 @@ fun HomeScreen(
     val selectedProfile = uiState.selectedProfile
 
     var showAtlas by remember { mutableStateOf(false) }
+    var showScrapbook by remember { mutableStateOf(false) }
     var inspectingMilestone by remember { mutableStateOf<ExplorerMilestone?>(null) }
+    var inspectingScore by remember { mutableStateOf(0) }
     var editingMilestone by remember { mutableStateOf<ExplorerMilestone?>(null) }
 
     LazyColumn(
@@ -139,7 +152,12 @@ fun HomeScreen(
                     currentRedemption = uiState.currentMonthRedemption,
                     onRedeemReward = { onRedeemReward(summary) },
                     onOpenAtlas = { showAtlas = true },
-                    onOpenMilestone = { inspectingMilestone = it },
+                    onOpenScrapbook = { showScrapbook = true },
+                    totalYearlyUnlocked = uiState.totalYearlyUnlocked,
+                    onOpenMilestone = {
+                        inspectingScore = summary.netScore
+                        inspectingMilestone = it
+                    },
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
@@ -202,6 +220,18 @@ fun HomeScreen(
                         )
                     }
                 }
+            }
+
+            // 3b. Today's Quests Checklist
+            item {
+                DailyQuestsCard(
+                    childName = selectedProfile.name,
+                    quests = uiState.dailyQuests,
+                    todayLoggedTitles = uiState.todayLoggedQuestTitles,
+                    onCheckOffQuest = onCheckOffQuest,
+                    onManageQuests = onManageQuests,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
             }
         }
 
@@ -293,6 +323,22 @@ fun HomeScreen(
                 )
             }
         }
+
+        // 6. Family Reward Shop (Spendable Star Wallet)
+        if (selectedProfile != null) {
+            item {
+                RewardShopCard(
+                    childName = selectedProfile.name,
+                    availableStars = uiState.availableStarWallet,
+                    rewardItems = uiState.rewardItems,
+                    onAddReward = onAddRewardItem,
+                    onEditReward = onEditRewardItem,
+                    onDeleteReward = onDeleteRewardItem,
+                    onRedeemRewardItem = onRedeemRewardItem,
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
+        }
     }
 
     if (showAtlas && summary != null) {
@@ -310,12 +356,31 @@ fun HomeScreen(
         )
     }
 
+    if (showScrapbook && summary != null && selectedProfile != null) {
+        ExplorerScrapbookDialog(
+            childName = selectedProfile.name,
+            realm = summary.activeRealm,
+            ageGroup = summary.activeAgeGroup,
+            groups = uiState.yearlyScrapbookGroups,
+            onInspectMilestone = { milestone, score ->
+                inspectingScore = score
+                inspectingMilestone = milestone
+            },
+            onDismiss = { showScrapbook = false }
+        )
+    }
+
     inspectingMilestone?.let { milestone ->
         val freshMilestone = summary?.monthlyMilestones?.find { it.id == milestone.id } ?: milestone
+        val activeScore = if (inspectingScore > 0 || milestone.month != summary?.yearMonth?.monthValue) {
+            inspectingScore
+        } else {
+            summary?.netScore ?: 0
+        }
         MilestoneUnlockedDialog(
             milestone = freshMilestone,
             ageGroup = summary?.activeAgeGroup ?: com.kudoz.app.data.model.AgeGroup.AGES_8_10,
-            currentScore = summary?.netScore ?: 0,
+            currentScore = activeScore,
             onEditClick = {
                 onRequestParentAuth { editingMilestone = freshMilestone }
             },
@@ -441,6 +506,8 @@ private fun HeroMonthlyScoreCard(
     currentRedemption: RewardRedemption?,
     onRedeemReward: () -> Unit,
     onOpenAtlas: () -> Unit,
+    onOpenScrapbook: () -> Unit,
+    totalYearlyUnlocked: Int,
     onOpenMilestone: (ExplorerMilestone) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -562,6 +629,22 @@ private fun HeroMonthlyScoreCard(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                 )
                             }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = Color.White.copy(alpha = 0.18f),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable(onClick = onOpenScrapbook)
+                        ) {
+                            Text(
+                                text = "📚 Scrapbook ($totalYearlyUnlocked/88)",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = Color.White,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
                         }
                     }
                 }

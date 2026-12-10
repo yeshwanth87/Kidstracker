@@ -56,16 +56,18 @@ rules_version = '2';
 //
 // Collection: users/{userId}/presets
 // Document ID: {presetId}
-// Fields (exact set required):
+// Required fields (v1.2.0+):
 //   - id: int (required, > 0, immutable on update) - Local/synced preset ID
 //   - title: string (required, 1..120 chars) - Habit/preset title
 //   - defaultPoints: int (required, -1000..1000, != 0) - Signed default points
 //   - emoji: string (required, 1..16 chars) - Preset emoji
+// Optional fields (v1.4.0+, backward-compatible with v1.2.0/v1.3.0 clients):
+//   - isDailyQuest: bool (optional) - Whether this preset is a daily quest
 // Access: Owner may read (get, list), create, update, delete.
 //
 // Collection: users/{userId}/redemptions
 // Document ID: {redemptionId}
-// Fields (exact set required):
+// Required fields (v1.2.0+):
 //   - id: int (required, > 0, immutable on update) - Local/synced redemption ID
 //   - profileId: int (required, > 0, immutable on update) - Associated child profile ID
 //   - yearMonth: string (required, 7..7 chars, matches ^[0-9]{4}-[0-9]{2}$) - Goal month (YYYY-MM)
@@ -73,6 +75,19 @@ rules_version = '2';
 //   - starsTarget: int (required, 1..100000) - Monthly star target
 //   - starsAchieved: int (required, -100000..1000000) - Stars achieved for the month
 //   - redeemedAt: int (required, >= 0) - Redemption epoch milliseconds
+// Optional fields (v1.4.0+, backward-compatible with v1.2.0/v1.3.0 clients):
+//   - pointsSpent: int (optional, 0..100000) - Star points spent on reward shop redemption
+// Access: Owner may read (get, list), create, update, delete.
+//
+// Collection: users/{userId}/rewardItems
+// Document ID: {itemId}
+// Fields (exact set required, v1.4.0+):
+//   - id: int (required, > 0, immutable on update) - Local/synced reward item ID
+//   - profileId: int (required, > 0, immutable on update) - Associated child profile ID
+//   - title: string (required, 1..100 chars) - Reward item title
+//   - emoji: string (required, 1..16 chars) - Reward item emoji
+//   - starCost: int (required, 1..100000) - Star cost to redeem reward item
+//   - createdAt: int (required, >= 0, immutable on update) - Creation epoch milliseconds
 // Access: Owner may read (get, list), create, update, delete.
 //
 // ===============================================================
@@ -194,20 +209,28 @@ service cloud.firestore {
     }
 
     function isValidPreset(data) {
-      return hasExactFields(data, [
+      return data.keys().hasAll([
           'id',
           'title',
           'defaultPoints',
           'emoji'
         ]) &&
+        data.keys().hasOnly([
+          'id',
+          'title',
+          'defaultPoints',
+          'emoji',
+          'isDailyQuest'
+        ]) &&
         data.id is int && data.id > 0 &&
         isValidString(data.title, 1, 120) &&
         isValidIntRange(data.defaultPoints, -1000, 1000) && data.defaultPoints != 0 &&
-        isValidString(data.emoji, 1, 16);
+        isValidString(data.emoji, 1, 16) &&
+        (!('isDailyQuest' in data) || data.isDailyQuest is bool);
     }
 
     function isValidRedemption(data) {
-      return hasExactFields(data, [
+      return data.keys().hasAll([
           'id',
           'profileId',
           'yearMonth',
@@ -216,6 +239,16 @@ service cloud.firestore {
           'starsAchieved',
           'redeemedAt'
         ]) &&
+        data.keys().hasOnly([
+          'id',
+          'profileId',
+          'yearMonth',
+          'rewardTitle',
+          'starsTarget',
+          'starsAchieved',
+          'redeemedAt',
+          'pointsSpent'
+        ]) &&
         data.id is int && data.id > 0 &&
         data.profileId is int && data.profileId > 0 &&
         isValidString(data.yearMonth, 7, 7) &&
@@ -223,7 +256,25 @@ service cloud.firestore {
         isValidString(data.rewardTitle, 1, 120) &&
         isValidIntRange(data.starsTarget, 1, 100000) &&
         isValidIntRange(data.starsAchieved, -100000, 1000000) &&
-        data.redeemedAt is int && data.redeemedAt >= 0;
+        data.redeemedAt is int && data.redeemedAt >= 0 &&
+        (!('pointsSpent' in data) || isValidIntRange(data.pointsSpent, 0, 100000));
+    }
+
+    function isValidRewardItem(data) {
+      return hasExactFields(data, [
+          'id',
+          'profileId',
+          'title',
+          'emoji',
+          'starCost',
+          'createdAt'
+        ]) &&
+        data.id is int && data.id > 0 &&
+        data.profileId is int && data.profileId > 0 &&
+        isValidString(data.title, 1, 100) &&
+        isValidString(data.emoji, 1, 16) &&
+        isValidIntRange(data.starCost, 1, 100000) &&
+        data.createdAt is int && data.createdAt >= 0;
     }
 
     function isValidMilestoneOverride(data) {
@@ -306,6 +357,16 @@ service cloud.firestore {
         allow update: if isOwner(userId) &&
           isValidMilestoneOverride(request.resource.data) &&
           areImmutableFieldsUnchanged(['id', 'profileId', 'milestoneId']);
+        allow delete: if isOwner(userId);
+      }
+
+      // Custom reward shop items subcollection (v1.4.0+)
+      match /rewardItems/{itemId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidRewardItem(request.resource.data);
+        allow update: if isOwner(userId) &&
+          isValidRewardItem(request.resource.data) &&
+          areImmutableFieldsUnchanged(['id', 'profileId', 'createdAt']);
         allow delete: if isOwner(userId);
       }
     }

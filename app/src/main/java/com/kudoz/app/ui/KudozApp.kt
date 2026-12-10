@@ -56,14 +56,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kudoz.app.data.export.DataExporter
 import com.kudoz.app.data.model.BehaviorEntry
 import com.kudoz.app.data.model.KidProfile
+import com.kudoz.app.data.model.RewardItem
 import com.kudoz.app.notifications.ReminderScheduler
+import com.kudoz.app.notifications.SoundEffects
 import com.kudoz.app.ui.components.AddEntrySheet
 import com.kudoz.app.ui.components.ConfirmDeleteDialog
 import com.kudoz.app.ui.components.LinkEmailAccountDialog
 import com.kudoz.app.ui.components.MilestoneUnlockedDialog
+import com.kudoz.app.ui.components.OnboardingCarouselDialog
 import com.kudoz.app.ui.components.ParentPinUnlockDialog
 import com.kudoz.app.ui.components.PresetManagerDialog
 import com.kudoz.app.ui.components.ProfileEditorDialog
+import com.kudoz.app.ui.components.RewardItemEditorDialog
 import com.kudoz.app.ui.components.SetupParentPinDialog
 import com.kudoz.app.ui.screens.HomeScreen
 import com.kudoz.app.ui.screens.MonthlyReportScreen
@@ -71,6 +75,7 @@ import com.kudoz.app.ui.screens.ProfilesScreen
 import com.kudoz.app.ui.theme.GoodGreen
 import com.kudoz.app.ui.theme.GoodGreenSurface
 import com.kudoz.app.ui.viewmodel.KudozViewModel
+import com.kudoz.app.widget.KudozWidgetProvider
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -82,7 +87,11 @@ private enum class KudozTab(val label: String, val icon: ImageVector) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun KudozApp(viewModel: KudozViewModel) {
+fun KudozApp(
+    viewModel: KudozViewModel,
+    initialQuickAddStars: Boolean = false,
+    onQuickAddHandled: () -> Unit = {}
+) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -101,6 +110,10 @@ fun KudozApp(viewModel: KudozViewModel) {
     var deletingEntry by remember { mutableStateOf<BehaviorEntry?>(null) }
 
     var showPresetManager by remember { mutableStateOf(false) }
+
+    var showRewardEditor by remember { mutableStateOf(false) }
+    var editingRewardItem by remember { mutableStateOf<RewardItem?>(null) }
+    var deletingRewardItem by remember { mutableStateOf<RewardItem?>(null) }
 
     // Parent PIN dialog states
     var showSetupPinDialog by remember { mutableStateOf(false) }
@@ -170,6 +183,28 @@ fun KudozApp(viewModel: KudozViewModel) {
         } else {
             pendingParentAction = action
             showUnlockDialog = true
+        }
+    }
+
+    LaunchedEffect(initialQuickAddStars, uiState.selectedProfile?.id) {
+        if (initialQuickAddStars && uiState.selectedProfile != null) {
+            onQuickAddHandled()
+            requireParentAccess {
+                editingEntry = null
+                entryInitialPositive = true
+                showEntrySheet = true
+            }
+        }
+    }
+
+    LaunchedEffect(
+        uiState.selectedProfile?.id,
+        uiState.currentMonthSummary?.netScore,
+        uiState.streakSummary.currentStreakDays,
+        uiState.milestoneOverrides
+    ) {
+        if (!uiState.isLoading) {
+            KudozWidgetProvider.requestUpdate(context)
         }
     }
 
@@ -319,6 +354,48 @@ fun KudozApp(viewModel: KudozViewModel) {
                             viewModel.resetMilestoneOverride(profile.id, milestoneId)
                             coroutineScope.launch {
                                 snackbarHostState.showSnackbar("Reset milestone to default")
+                            }
+                        }
+                    },
+                    onCheckOffQuest = { quest ->
+                        requireParentAccess {
+                            viewModel.checkOffDailyQuest(quest)
+                            SoundEffects.playCelebrationChime(uiState.isSoundEnabled)
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar("🎯 ${quest.title} (+${quest.defaultPoints} ⭐)")
+                            }
+                        }
+                    },
+                    onManageQuests = {
+                        requireParentAccess {
+                            showPresetManager = true
+                        }
+                    },
+                    onAddRewardItem = {
+                        requireParentAccess {
+                            editingRewardItem = null
+                            showRewardEditor = true
+                        }
+                    },
+                    onEditRewardItem = { item ->
+                        requireParentAccess {
+                            editingRewardItem = item
+                            showRewardEditor = true
+                        }
+                    },
+                    onDeleteRewardItem = { item ->
+                        requireParentAccess {
+                            deletingRewardItem = item
+                        }
+                    },
+                    onRedeemRewardItem = { item ->
+                        requireParentAccess {
+                            viewModel.redeemRewardShopItem(item, uiState.availableStarWallet)
+                            SoundEffects.playCelebrationChime(uiState.isSoundEnabled)
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar("🎁 Claimed \"${item.title}\" (-${item.starCost} ⭐ Wallet)")
                             }
                         }
                     },
@@ -546,6 +623,12 @@ fun KudozApp(viewModel: KudozViewModel) {
                             coroutineScope.launch {
                                 snackbarHostState.showSnackbar("Daily reminder turned off")
                             }
+                        }
+                    },
+                    onToggleSound = { enabled ->
+                        viewModel.setSoundEnabled(enabled)
+                        if (enabled) {
+                            SoundEffects.playCelebrationChime(true)
                         }
                     },
                     onPrivacyPolicyClick = { showPrivacyDialog = true },
@@ -795,6 +878,7 @@ fun KudozApp(viewModel: KudozViewModel) {
     uiState.celebrationMilestone?.let { celebration ->
         LaunchedEffect(celebration) {
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            SoundEffects.playCelebrationChime(uiState.isSoundEnabled)
         }
         MilestoneUnlockedDialog(
             milestone = celebration.milestone,
@@ -803,6 +887,64 @@ fun KudozApp(viewModel: KudozViewModel) {
             isCelebration = true,
             isUnlocked = true,
             onDismiss = viewModel::dismissCelebration
+        )
+    }
+
+    // Add / Edit Reward Shop Item
+    if (showRewardEditor && uiState.selectedProfile != null) {
+        val profile = uiState.selectedProfile
+        RewardItemEditorDialog(
+            initialItem = editingRewardItem,
+            onDismiss = {
+                showRewardEditor = false
+                editingRewardItem = null
+            },
+            onSave = { title, emoji, cost ->
+                val existing = editingRewardItem
+                if (existing != null) {
+                    viewModel.updateRewardItem(existing.copy(title = title, emoji = emoji, starCost = cost))
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar("Updated \"$title\"")
+                    }
+                } else if (profile != null) {
+                    viewModel.addRewardItem(profile.id, title, emoji, cost)
+                    coroutineScope.launch {
+                        snackbarHostState.showSnackbar("Added treat \"$title\" ($cost ⭐)")
+                    }
+                }
+                showRewardEditor = false
+                editingRewardItem = null
+            }
+        )
+    }
+
+    // Confirm Delete Reward Item
+    deletingRewardItem?.let { item ->
+        ConfirmDeleteDialog(
+            title = "Remove \"${item.title}\"?",
+            message = "Delete this treat from ${uiState.selectedProfile?.name ?: "this"}'s Reward Shop? Previously redeemed treats stay in the Trophy Case.",
+            onDismiss = { deletingRewardItem = null },
+            onConfirm = {
+                viewModel.deleteRewardItem(item)
+                deletingRewardItem = null
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar("Removed treat \"${item.title}\"")
+                }
+            }
+        )
+    }
+
+    // First-Time Onboarding Carousel
+    if (!uiState.isLoading && !uiState.hasCompletedOnboarding && uiState.profiles.isEmpty()) {
+        OnboardingCarouselDialog(
+            onCreateFirstProfile = {
+                viewModel.completeOnboarding()
+                editingProfile = null
+                showProfileDialog = true
+            },
+            onSkip = {
+                viewModel.completeOnboarding()
+            }
         )
     }
 

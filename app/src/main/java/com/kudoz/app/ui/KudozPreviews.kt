@@ -90,6 +90,18 @@ private fun samplePreviewState(): KudozUiState {
         currentMonthSummary = summary,
         reportMonthSummary = summary,
         profileNetScoresThisMonth = mapOf(1L to summary.netScore, 2L to 65),
+        rewardItems = listOf(
+            com.kudoz.app.data.model.RewardItem(
+                id = 1L,
+                profileId = 1L,
+                title = "Extra Story Time",
+                emoji = "📖",
+                starCost = 20
+            )
+        ),
+        availableStarWallet = 45,
+        weeklyActivityPoints = com.kudoz.app.data.model.InsightsCalculator.computeWeeklyActivity(entries),
+        yearlyScrapbookGroups = com.kudoz.app.data.model.InsightsCalculator.computeYearlyScrapbook(maya, entries),
         presets = DefaultPresets.initialList,
         streakSummary = StreakCalculator.calculate(entries),
         redemptions = listOf(

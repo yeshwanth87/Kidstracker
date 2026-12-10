@@ -54,7 +54,7 @@ import kotlin.math.abs
 fun PresetManagerDialog(
     presets: List<BehaviorPreset>,
     onDismiss: () -> Unit,
-    onAddPreset: (title: String, signedPoints: Int, emoji: String) -> Unit,
+    onAddPreset: (title: String, signedPoints: Int, emoji: String, isDailyQuest: Boolean) -> Unit,
     onUpdatePreset: (BehaviorPreset) -> Unit = {},
     onDeletePreset: (BehaviorPreset) -> Unit
 ) {
@@ -62,6 +62,7 @@ fun PresetManagerDialog(
     var title by remember { mutableStateOf("") }
     var pointsText by remember { mutableStateOf("10") }
     var isPositive by remember { mutableStateOf(true) }
+    var isDailyQuest by remember { mutableStateOf(false) }
 
     val parsedPoints = pointsText.toIntOrNull() ?: 0
     val canSave = title.trim().isNotEmpty() && parsedPoints > 0
@@ -71,12 +72,14 @@ fun PresetManagerDialog(
         title = preset.title
         pointsText = abs(preset.defaultPoints).toString()
         isPositive = preset.isPositive
+        isDailyQuest = preset.isDailyQuest
     }
 
     fun clearEditor() {
         editingPreset = null
         title = ""
         pointsText = "10"
+        isDailyQuest = false
     }
 
     AlertDialog(
@@ -98,9 +101,19 @@ fun PresetManagerDialog(
                     )
                     FilterChip(
                         selected = !isPositive,
-                        onClick = { isPositive = false },
+                        onClick = {
+                            isPositive = false
+                            isDailyQuest = false
+                        },
                         label = { Text("⚡ Zap (-)") }
                     )
+                    if (isPositive) {
+                        FilterChip(
+                            selected = isDailyQuest,
+                            onClick = { isDailyQuest = !isDailyQuest },
+                            label = { Text("🎯 Daily Quest") }
+                        )
+                    }
                 }
 
                 Row(
@@ -155,7 +168,8 @@ fun PresetManagerDialog(
                                         currentEditing.copy(
                                             title = title.trim(),
                                             defaultPoints = signed,
-                                            emoji = emoji
+                                            emoji = emoji,
+                                            isDailyQuest = isPositive && isDailyQuest
                                         )
                                     )
                                     clearEditor()
@@ -176,8 +190,9 @@ fun PresetManagerDialog(
                             if (canSave) {
                                 val signed = if (isPositive) parsedPoints else -parsedPoints
                                 val emoji = if (isPositive) "⭐" else "⚡"
-                                onAddPreset(title.trim(), signed, emoji)
+                                onAddPreset(title.trim(), signed, emoji, isPositive && isDailyQuest)
                                 title = ""
+                                isDailyQuest = false
                             }
                         },
                         enabled = canSave,
@@ -224,11 +239,19 @@ fun PresetManagerDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text(
-                                    text = "${preset.emoji} ${preset.title}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.weight(1f)
-                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${preset.emoji} ${preset.title}",
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                    if (preset.isDailyQuest) {
+                                        Text(
+                                            text = "🎯 Daily Quest",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
                                 Surface(
                                     color = if (preset.isPositive) GoodGreenSurface else UnwantedRedSurface,
                                     shape = RoundedCornerShape(8.dp),

@@ -7,6 +7,7 @@ import com.kudoz.app.data.model.BehaviorPreset
 import com.kudoz.app.data.model.DefaultPresets
 import com.kudoz.app.data.model.KidProfile
 import com.kudoz.app.data.model.MilestoneOverride
+import com.kudoz.app.data.model.RewardItem
 import com.kudoz.app.data.model.RewardRedemption
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -82,13 +83,17 @@ class KudozRepository(private val dao: KudozDao) {
     fun getOverridesForProfile(profileId: Long): Flow<List<MilestoneOverride>> =
         dao.getOverridesForProfile(profileId)
 
+    fun getRewardItemsForProfile(profileId: Long): Flow<List<RewardItem>> =
+        dao.getRewardItemsForProfile(profileId)
+
     suspend fun getBackupSnapshot(): KudozBackupData {
         return KudozBackupData(
             profiles = dao.getAllProfilesOnce(),
             entries = dao.getAllEntriesOnce(),
             presets = dao.getAllPresetsOnce(),
             redemptions = dao.getAllRedemptionsOnce(),
-            milestoneOverrides = dao.getAllOverridesOnce()
+            milestoneOverrides = dao.getAllOverridesOnce(),
+            rewardItems = dao.getAllRewardItemsOnce()
         )
     }
 
@@ -98,7 +103,8 @@ class KudozRepository(private val dao: KudozDao) {
             entries = backup.entries,
             presets = backup.presets,
             redemptions = backup.redemptions,
-            milestoneOverrides = backup.milestoneOverrides
+            milestoneOverrides = backup.milestoneOverrides,
+            rewardItems = backup.rewardItems
         )
     }
 
@@ -121,6 +127,10 @@ class KudozRepository(private val dao: KudozDao) {
     suspend fun resetMilestoneOverride(profileId: Long, milestoneId: String) {
         dao.deleteOverride(profileId, milestoneId)
     }
+
+    suspend fun addRewardItem(item: RewardItem): Long = dao.insertRewardItem(item)
+    suspend fun updateRewardItem(item: RewardItem) = dao.updateRewardItem(item)
+    suspend fun deleteRewardItem(item: RewardItem) = dao.deleteRewardItem(item)
 
     private fun YearMonth.toEpochRange(): Pair<Long, Long> {
         val zone = ZoneId.systemDefault()

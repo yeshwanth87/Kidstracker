@@ -63,7 +63,9 @@ import com.kudoz.app.ui.components.BehaviorEntryCard
 import com.kudoz.app.ui.components.EditMilestoneDialog
 import com.kudoz.app.ui.components.ExplorerAtlasDialog
 import com.kudoz.app.ui.components.ExplorerMilestoneVisual
+import com.kudoz.app.ui.components.ExplorerScrapbookDialog
 import com.kudoz.app.ui.components.MilestoneUnlockedDialog
+import com.kudoz.app.ui.components.WeeklyActivityChartCard
 import com.kudoz.app.ui.components.realmAccentColor
 import com.kudoz.app.ui.theme.GoodGreen
 import com.kudoz.app.ui.theme.GoodGreenSurface
@@ -120,7 +122,9 @@ fun MonthlyReportScreen(
     val monthTitle = uiState.reportMonth.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()))
 
     var showAtlas by remember { mutableStateOf(false) }
+    var showScrapbook by remember { mutableStateOf(false) }
     var inspectingMilestone by remember { mutableStateOf<ExplorerMilestone?>(null) }
+    var inspectingScore by remember { mutableStateOf(0) }
     var editingMilestone by remember { mutableStateOf<ExplorerMilestone?>(null) }
 
     LazyColumn(
@@ -213,12 +217,26 @@ fun MonthlyReportScreen(
             )
         }
 
+        // Last 7 Days Activity Chart & Explorer Scrapbook
+        item {
+            WeeklyActivityChartCard(
+                points = uiState.weeklyActivityPoints,
+                totalYearlyUnlocked = uiState.totalYearlyUnlocked,
+                activeRealm = summary.activeRealm,
+                onOpenScrapbook = { showScrapbook = true },
+                modifier = Modifier.padding(horizontal = 16.dp)
+            )
+        }
+
         // 88 Explorer Realm Voyage Card
         item {
             ConstellationVoyageCard(
                 summary = summary,
                 onOpenAtlas = { showAtlas = true },
-                onSelectMilestone = { inspectingMilestone = it },
+                onSelectMilestone = {
+                    inspectingScore = summary.netScore
+                    inspectingMilestone = it
+                },
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
         }
@@ -338,12 +356,31 @@ fun MonthlyReportScreen(
         )
     }
 
+    if (showScrapbook) {
+        ExplorerScrapbookDialog(
+            childName = summary.profile.name,
+            realm = summary.activeRealm,
+            ageGroup = summary.activeAgeGroup,
+            groups = uiState.yearlyScrapbookGroups,
+            onInspectMilestone = { milestone, score ->
+                inspectingScore = score
+                inspectingMilestone = milestone
+            },
+            onDismiss = { showScrapbook = false }
+        )
+    }
+
     inspectingMilestone?.let { milestone ->
         val freshMilestone = summary.monthlyMilestones.find { it.id == milestone.id } ?: milestone
+        val activeScore = if (inspectingScore > 0 || milestone.month != summary.yearMonth.monthValue) {
+            inspectingScore
+        } else {
+            summary.netScore
+        }
         MilestoneUnlockedDialog(
             milestone = freshMilestone,
             ageGroup = summary.activeAgeGroup,
-            currentScore = summary.netScore,
+            currentScore = activeScore,
             onEditClick = {
                 onRequestParentAuth { editingMilestone = freshMilestone }
             },
@@ -987,7 +1024,11 @@ private fun RewardHistoryTrophyCard(
                             style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
                         )
                         Text(
-                            text = "$monthLabel • ${item.starsAchieved}/${item.starsTarget} ⭐ • Claimed $dateLabel",
+                            text = if (item.pointsSpent > 0) {
+                                "Reward Shop • Spent ${item.pointsSpent} ⭐ • Claimed $dateLabel"
+                            } else {
+                                "$monthLabel • ${item.starsAchieved}/${item.starsTarget} ⭐ • Claimed $dateLabel"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

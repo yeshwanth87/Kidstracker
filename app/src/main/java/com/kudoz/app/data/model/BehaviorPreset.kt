@@ -9,7 +9,8 @@ data class BehaviorPreset(
     val id: Long = 0,
     val title: String,
     val defaultPoints: Int, // Positive = good, Negative = unwanted
-    val emoji: String
+    val emoji: String,
+    val isDailyQuest: Boolean = false
 ) {
     val isPositive: Boolean
         get() = defaultPoints >= 0
@@ -18,14 +19,14 @@ data class BehaviorPreset(
 object DefaultPresets {
     val initialList = listOf(
         // Good behaviors (+)
-        BehaviorPreset(title = "Finished Homework", defaultPoints = 15, emoji = "📚"),
-        BehaviorPreset(title = "Cleaned Room", defaultPoints = 15, emoji = "🧹"),
-        BehaviorPreset(title = "Brushed Teeth", defaultPoints = 5, emoji = "🪥"),
+        BehaviorPreset(title = "Finished Homework", defaultPoints = 15, emoji = "📚", isDailyQuest = true),
+        BehaviorPreset(title = "Cleaned Room", defaultPoints = 15, emoji = "🧹", isDailyQuest = true),
+        BehaviorPreset(title = "Brushed Teeth", defaultPoints = 5, emoji = "🪥", isDailyQuest = true),
         BehaviorPreset(title = "Kind Words & Sharing", defaultPoints = 10, emoji = "💛"),
         BehaviorPreset(title = "Helped with Chores", defaultPoints = 10, emoji = "🤝"),
         BehaviorPreset(title = "Ate Healthy Meal", defaultPoints = 10, emoji = "🥦"),
-        BehaviorPreset(title = "Bedtime on Time", defaultPoints = 10, emoji = "🌙"),
-        BehaviorPreset(title = "Reading Time", defaultPoints = 10, emoji = "📖"),
+        BehaviorPreset(title = "Bedtime on Time", defaultPoints = 10, emoji = "🌙", isDailyQuest = true),
+        BehaviorPreset(title = "Reading Time", defaultPoints = 10, emoji = "📖", isDailyQuest = true),
 
         // Unwanted behaviors (-)
         BehaviorPreset(title = "Too Much Screen Time", defaultPoints = -10, emoji = "📱"),
