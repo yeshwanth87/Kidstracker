@@ -22,7 +22,7 @@ import com.kudoz.app.data.model.RewardRedemption
         MilestoneOverride::class,
         RewardItem::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class KudozDatabase : RoomDatabase() {
@@ -115,6 +115,26 @@ abstract class KudozDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `behavior_presets` ADD COLUMN `routineSlot` TEXT NOT NULL DEFAULT 'ANYTIME'"
+                )
+                db.execSQL(
+                    "ALTER TABLE `behavior_presets` ADD COLUMN `tiersJson` TEXT NOT NULL DEFAULT ''"
+                )
+                db.execSQL(
+                    "UPDATE `behavior_presets` SET `routineSlot` = 'MORNING' WHERE `title` IN ('Brushed Teeth', 'Morning Brush', 'Wake Up Time', 'School Time')"
+                )
+                db.execSQL(
+                    "UPDATE `behavior_presets` SET `routineSlot` = 'AFTERNOON' WHERE `title` IN ('Finished Homework', 'Cleaned Room', 'Screen Time Check')"
+                )
+                db.execSQL(
+                    "UPDATE `behavior_presets` SET `routineSlot` = 'EVENING' WHERE `title` IN ('Bedtime on Time', 'Bedtime', 'Night Brush', 'Reading Time')"
+                )
+            }
+        }
+
         fun getInstance(context: Context): KudozDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -122,7 +142,7 @@ abstract class KudozDatabase : RoomDatabase() {
                     KudozDatabase::class.java,
                     "kudoz_database"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { INSTANCE = it }
             }

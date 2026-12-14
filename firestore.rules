@@ -49,7 +49,7 @@ rules_version = '2';
 //   - id: int (required, > 0, immutable on update) - Local/synced entry ID
 //   - profileId: int (required, > 0, immutable on update) - Associated child profile ID
 //   - title: string (required, 1..120 chars) - Behavior entry title
-//   - points: int (required, -1000..1000, != 0) - Signed star/zap points
+//   - points: int (required, -1000..1000) - Signed star/zap points (0 allowed for neutral MCQ/routine check-ins)
 //   - notes: string (required, 0..1000 chars) - Optional parent notes
 //   - timestamp: int (required, >= 0) - Event epoch milliseconds (editable via date picker)
 // Access: Owner may read (get, list), create, update, delete.
@@ -59,10 +59,13 @@ rules_version = '2';
 // Required fields (v1.2.0+):
 //   - id: int (required, > 0, immutable on update) - Local/synced preset ID
 //   - title: string (required, 1..120 chars) - Habit/preset title
-//   - defaultPoints: int (required, -1000..1000, != 0) - Signed default points
+//   - defaultPoints: int (required, -1000..1000) - Signed default points (0 allowed for neutral/MCQ fallback)
 //   - emoji: string (required, 1..16 chars) - Preset emoji
 // Optional fields (v1.4.0+, backward-compatible with v1.2.0/v1.3.0 clients):
 //   - isDailyQuest: bool (optional) - Whether this preset is a daily quest
+// Optional fields (v1.5.0+, backward-compatible with v1.2.0–v1.4.0 clients):
+//   - routineSlot: string (optional, 1..24 chars, one of MORNING, AFTERNOON, EVENING, ANYTIME) - Routine schedule slot
+//   - tiersJson: string (optional, 0..2000 chars) - JSON-serialized MCQ/tiered point options
 // Access: Owner may read (get, list), create, update, delete.
 //
 // Collection: users/{userId}/redemptions
@@ -203,7 +206,7 @@ service cloud.firestore {
         data.id is int && data.id > 0 &&
         data.profileId is int && data.profileId > 0 &&
         isValidString(data.title, 1, 120) &&
-        isValidIntRange(data.points, -1000, 1000) && data.points != 0 &&
+        isValidIntRange(data.points, -1000, 1000) &&
         isValidString(data.notes, 0, 1000) &&
         data.timestamp is int && data.timestamp >= 0;
     }
@@ -220,13 +223,20 @@ service cloud.firestore {
           'title',
           'defaultPoints',
           'emoji',
-          'isDailyQuest'
+          'isDailyQuest',
+          'routineSlot',
+          'tiersJson'
         ]) &&
         data.id is int && data.id > 0 &&
         isValidString(data.title, 1, 120) &&
-        isValidIntRange(data.defaultPoints, -1000, 1000) && data.defaultPoints != 0 &&
+        isValidIntRange(data.defaultPoints, -1000, 1000) &&
         isValidString(data.emoji, 1, 16) &&
-        (!('isDailyQuest' in data) || data.isDailyQuest is bool);
+        (!('isDailyQuest' in data) || data.isDailyQuest is bool) &&
+        (!('routineSlot' in data) || (
+          isValidString(data.routineSlot, 1, 24) &&
+          data.routineSlot in ['MORNING', 'AFTERNOON', 'EVENING', 'ANYTIME']
+        )) &&
+        (!('tiersJson' in data) || isValidString(data.tiersJson, 0, 2000));
     }
 
     function isValidRedemption(data) {

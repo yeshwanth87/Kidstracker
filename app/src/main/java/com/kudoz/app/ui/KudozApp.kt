@@ -357,9 +357,36 @@ fun KudozApp(
                             }
                         }
                     },
+                    onSelectHomeDate = viewModel::selectHomeDate,
+                    onCheckOffRoutine = { preset, points, optionNote ->
+                        requireParentAccess {
+                            viewModel.checkOffRoutine(
+                                preset = preset,
+                                points = points,
+                                optionNote = optionNote,
+                                targetDate = uiState.selectedHomeDate
+                            )
+                            if (points > 0) {
+                                SoundEffects.playCelebrationChime(uiState.isSoundEnabled)
+                            }
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            val ptsMsg = when {
+                                points > 0 -> "+$points ⭐"
+                                points == 0 -> "0 ⭐ Check-in"
+                                else -> "$points ⚡"
+                            }
+                            val msgPrefix = if (points >= 0) "🎯" else "⚡"
+                            coroutineScope.launch {
+                                snackbarHostState.showSnackbar("$msgPrefix ${preset.title} ($ptsMsg)")
+                            }
+                        }
+                    },
                     onCheckOffQuest = { quest ->
                         requireParentAccess {
-                            viewModel.checkOffDailyQuest(quest)
+                            viewModel.checkOffRoutine(
+                                preset = quest,
+                                targetDate = uiState.selectedHomeDate
+                            )
                             SoundEffects.playCelebrationChime(uiState.isSoundEnabled)
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             coroutineScope.launch {
@@ -708,6 +735,7 @@ fun KudozApp(
             initialIsPositive = entryInitialPositive,
             presets = uiState.presets,
             editingEntry = editingEntry,
+            initialDate = uiState.selectedHomeDate,
             onManagePresetsClick = {
                 requireParentAccess {
                     showPresetManager = true
@@ -742,10 +770,10 @@ fun KudozApp(
                     }
                 } else {
                     viewModel.addEntry(title, signedPoints, notes, timestamp)
-                    val feedback = if (signedPoints >= 0) {
-                        "Awarded $title (+$signedPoints ⭐)"
-                    } else {
-                        "Logged Zap: $title ($signedPoints ⚡)"
+                    val feedback = when {
+                        signedPoints > 0 -> "Awarded $title (+$signedPoints ⭐)"
+                        signedPoints == 0 -> "Logged $title (0 ⭐ Check-in)"
+                        else -> "Logged Zap: $title ($signedPoints ⚡)"
                     }
                     coroutineScope.launch {
                         snackbarHostState.showSnackbar(feedback)
@@ -779,15 +807,38 @@ fun KudozApp(
         PresetManagerDialog(
             presets = uiState.presets,
             onDismiss = { showPresetManager = false },
-            onAddPreset = viewModel::addPreset,
+            onAddPreset = { newPreset ->
+                viewModel.addPreset(newPreset)
+                val unit = when {
+                    newPreset.hasMcqTiers -> "MCQ"
+                    newPreset.defaultPoints > 0 -> "+${newPreset.defaultPoints} ⭐"
+                    newPreset.defaultPoints == 0 -> "0 ⭐"
+                    else -> "${newPreset.defaultPoints} ⚡"
+                }
+                val kind = if (newPreset.isDailyQuest) "Routine" else "One-Time"
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar("Added $kind: \"${newPreset.title}\" ($unit)")
+                }
+            },
             onUpdatePreset = { updated ->
                 viewModel.updatePreset(updated)
-                val unit = if (updated.defaultPoints >= 0) "+${updated.defaultPoints} ⭐" else "${updated.defaultPoints} ⚡"
+                val unit = when {
+                    updated.hasMcqTiers -> "MCQ"
+                    updated.defaultPoints > 0 -> "+${updated.defaultPoints} ⭐"
+                    updated.defaultPoints == 0 -> "0 ⭐"
+                    else -> "${updated.defaultPoints} ⚡"
+                }
                 coroutineScope.launch {
                     snackbarHostState.showSnackbar("Updated \"${updated.title}\" ($unit)")
                 }
             },
-            onDeletePreset = viewModel::deletePreset
+            onDeletePreset = viewModel::deletePreset,
+            onAddStarterRoutineTemplates = {
+                viewModel.addStarterRoutineTemplates()
+                coroutineScope.launch {
+                    snackbarHostState.showSnackbar("Added starter Morning, Day & Bedtime MCQ routines ✨")
+                }
+            }
         )
     }
 

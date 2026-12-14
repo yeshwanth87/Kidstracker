@@ -17,6 +17,7 @@ import androidx.compose.material.icons.automirrored.filled.StickyNote2
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -49,9 +50,16 @@ fun BehaviorEntryCard(
     onDelete: ((BehaviorEntry) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val isGood = entry.isPositive
-    val accent = if (isGood) GoodGreen else UnwantedRed
-    val softBg = if (isGood) GoodGreenSurface else UnwantedRedSurface
+    val accent = when {
+        entry.points > 0 -> GoodGreen
+        entry.points == 0 -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> UnwantedRed
+    }
+    val softBg = when {
+        entry.points > 0 -> GoodGreenSurface
+        entry.points == 0 -> MaterialTheme.colorScheme.surfaceVariant
+        else -> UnwantedRedSurface
+    }
 
     val dateTimeLabel = remember(entry.timestamp) {
         val dt = Instant.ofEpochMilli(entry.timestamp).atZone(ZoneId.systemDefault())
@@ -79,8 +87,16 @@ fun BehaviorEntryCard(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (isGood) Icons.Default.Star else Icons.Default.Bolt,
-                        contentDescription = if (isGood) "Stars earned" else "Zap",
+                        imageVector = when {
+                            entry.points > 0 -> Icons.Default.Star
+                            entry.points == 0 -> Icons.Default.Schedule
+                            else -> Icons.Default.Bolt
+                        },
+                        contentDescription = when {
+                            entry.points > 0 -> "Stars earned"
+                            entry.points == 0 -> "Neutral check-in"
+                            else -> "Zap"
+                        },
                         tint = accent,
                         modifier = Modifier.size(22.dp)
                     )
@@ -110,7 +126,11 @@ fun BehaviorEntryCard(
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Text(
-                        text = if (isGood) "+${entry.points} ⭐" else "${entry.points} ⚡",
+                        text = when {
+                            entry.points > 0 -> "+${entry.points} ⭐"
+                            entry.points == 0 -> "0 ⭐"
+                            else -> "${entry.points} ⚡"
+                        },
                         color = accent,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.ExtraBold

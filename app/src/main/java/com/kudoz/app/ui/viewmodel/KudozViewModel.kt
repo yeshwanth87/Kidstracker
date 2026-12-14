@@ -13,6 +13,7 @@ import com.kudoz.app.data.model.AgeGroup
 import com.kudoz.app.data.model.BehaviorEntry
 import com.kudoz.app.data.model.BehaviorPreset
 import com.kudoz.app.data.model.DailyActivityPoint
+import com.kudoz.app.data.model.DefaultPresets
 import com.kudoz.app.data.model.ExplorerCatalog
 import com.kudoz.app.data.model.ExplorerMilestone
 import com.kudoz.app.data.model.ExplorerRealm
@@ -23,6 +24,7 @@ import com.kudoz.app.data.model.MonthlyScrapbookGroup
 import com.kudoz.app.data.model.MonthlySummary
 import com.kudoz.app.data.model.RewardItem
 import com.kudoz.app.data.model.RewardRedemption
+import com.kudoz.app.data.model.RoutineSlot
 import com.kudoz.app.data.model.StreakCalculator
 import com.kudoz.app.data.model.StreakSummary
 import com.kudoz.app.data.repository.KudozRepository
@@ -36,8 +38,11 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZoneId
+import java.util.Locale
 
 enum class EntryFilter {
     ALL, GOOD, UNWANTED
@@ -60,6 +65,10 @@ data class KudozUiState(
     val milestoneOverrides: Map<String, MilestoneOverride> = emptyMap(),
     val rewardItems: List<RewardItem> = emptyList(),
     val availableStarWallet: Int = 0,
+    val selectedHomeDate: LocalDate = LocalDate.now(),
+    val selectedDateEntries: List<BehaviorEntry> = emptyList(),
+    val selectedDateLoggedByTitle: Map<String, BehaviorEntry> = emptyMap(),
+    val currentMonthDatesWithEntries: Set<LocalDate> = emptySet(),
     val todayLoggedQuestTitles: Set<String> = emptySet(),
     val weeklyActivityPoints: List<DailyActivityPoint> = emptyList(),
     val yearlyScrapbookGroups: List<MonthlyScrapbookGroup> = emptyList(),
@@ -84,10 +93,10 @@ data class KudozUiState(
         get() = yearlyScrapbookGroups.sumOf { it.unlockedMilestones.size }
     val filteredHomeEntries: List<BehaviorEntry>
         get() {
-            val all = currentMonthSummary?.entries.orEmpty()
+            val all = selectedDateEntries
             return when (homeFilter) {
                 EntryFilter.ALL -> all
-                EntryFilter.GOOD -> all.filter { it.points > 0 }
+                EntryFilter.GOOD -> all.filter { it.points >= 0 }
                 EntryFilter.UNWANTED -> all.filter { it.points < 0 }
             }
         }
@@ -121,6 +130,7 @@ class KudozViewModel(
         appPreferences.getSelectedProfileId().takeIf { it > 0L }
     )
     private val homeFilterFlow = MutableStateFlow(EntryFilter.ALL)
+    private val selectedHomeDateFlow = MutableStateFlow(LocalDate.now())
     private val sessionUnlockedFlow = MutableStateFlow(!pinPreferences.isPinEnabled.value)
     private val celebrationMilestoneFlow = MutableStateFlow<CelebrationMilestone?>(null)
 
@@ -202,9 +212,10 @@ class KudozViewModel(
             repository.profiles,
             selectedProfileFlow,
             repository.presets,
-            homeFilterFlow
-        ) { profiles, selected, presets, filter ->
-            Quadruple(profiles, selected, presets, filter)
+            homeFilterFlow,
+            selectedHomeDateFlow
+        ) { profiles, selected, presets, filter, selectedDate ->
+            Quintuple(profiles, selected, presets, filter, selectedDate)
         },
         combine(
             currentMonthFlow,
@@ -231,12 +242,18 @@ class KudozViewModel(
             Triple(lockState, cloudAccount, settings)
         }
     ) { left, right, progress, meta ->
-        val (profiles, selected, presets, filter) = left
+        val (profiles, selected, presets, filter, rawSelectedDate) = left
         val (currentMonth, reportMonth, currentEntries, reportEntries, allCurrentEntries) = right
         val (allEntries, redemptions, overridesList, rewardItems) = progress
         val (lockState, cloudAccount, settings) = meta
         val (isPinEnabled, isUnlocked) = lockState
         val (themeMode, reminderEnabled, soundEnabled, onboardingDone, celebration) = settings
+
+        val today = LocalDate.now()
+        val effectiveSelectedDate = if (rawSelectedDate.isAfter(today)) today else rawSelectedDate
+        val selectedDateEntries = InsightsCalculator.computeEntriesForDate(currentEntries, effectiveSelectedDate)
+        val selectedDateLoggedByTitle = InsightsCalculator.computeLoggedEntriesByTitleForDate(currentEntries, effectiveSelectedDate)
+        val datesWithEntries = InsightsCalculator.computeDatesWithEntries(currentEntries, currentMonth)
 
         val scoresMap = allCurrentEntries
             .groupBy { it.profileId }
@@ -262,6 +279,10 @@ class KudozViewModel(
             milestoneOverrides = overridesMap,
             rewardItems = rewardItems,
             availableStarWallet = wallet,
+            selectedHomeDate = effectiveSelectedDate,
+            selectedDateEntries = selectedDateEntries,
+            selectedDateLoggedByTitle = selectedDateLoggedByTitle,
+            currentMonthDatesWithEntries = datesWithEntries,
             todayLoggedQuestTitles = todayTitles,
             weeklyActivityPoints = weeklyPoints,
             yearlyScrapbookGroups = scrapbookGroups,
@@ -483,6 +504,18 @@ class KudozViewModel(
         homeFilterFlow.value = filter
     }
 
+    fun selectHomeDate(date: LocalDate) {
+        val today = LocalDate.now()
+        val currentYm = YearMonth.from(today)
+        currentMonthFlow.value = currentYm
+        val clamped = when {
+            date.isAfter(today) -> today
+            YearMonth.from(date) != currentYm -> currentYm.atDay(1)
+            else -> date
+        }
+        selectedHomeDateFlow.value = clamped
+    }
+
     fun previousReportMonth() {
         reportMonthFlow.value = reportMonthFlow.value.minusMonths(1)
     }
@@ -600,7 +633,7 @@ class KudozViewModel(
         val selectedProfile = uiState.value.selectedProfile ?: return
         val profileId = selectedProfile.id
         val trimmedTitle = title.trim()
-        if (trimmedTitle.isEmpty() || points == 0) return
+        if (trimmedTitle.isEmpty()) return
         viewModelScope.launch {
             val entryMonth = YearMonth.from(
                 Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
@@ -632,7 +665,7 @@ class KudozViewModel(
     }
 
     fun updateEntry(entry: BehaviorEntry) {
-        if (entry.title.trim().isEmpty() || entry.points == 0) return
+        if (entry.title.trim().isEmpty()) return
         viewModelScope.launch {
             val entryMonth = YearMonth.from(
                 Instant.ofEpochMilli(entry.timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
@@ -725,29 +758,71 @@ class KudozViewModel(
         }
     }
 
-    fun addPreset(title: String, defaultPoints: Int, emoji: String, isDailyQuest: Boolean = false) {
-        val trimmed = title.trim()
-        if (trimmed.isEmpty() || defaultPoints == 0) return
+    fun addPreset(preset: BehaviorPreset) {
+        val trimmed = preset.title.trim()
+        if (trimmed.isEmpty()) return
         viewModelScope.launch {
             repository.addPreset(
-                BehaviorPreset(
+                preset.copy(
                     title = trimmed,
-                    defaultPoints = defaultPoints,
-                    emoji = emoji.ifBlank { if (defaultPoints > 0) "⭐" else "⚡" },
-                    isDailyQuest = defaultPoints > 0 && isDailyQuest
+                    defaultPoints = preset.defaultPoints.coerceIn(-1000, 1000),
+                    emoji = preset.emoji.ifBlank { if (preset.defaultPoints >= 0) "⭐" else "⚡" }
                 )
             )
             triggerAutoCloudSync()
         }
     }
 
-    fun checkOffDailyQuest(preset: BehaviorPreset) {
-        if (preset.defaultPoints <= 0) return
+    fun addPreset(title: String, defaultPoints: Int, emoji: String, isDailyQuest: Boolean = false) {
+        addPreset(
+            BehaviorPreset(
+                title = title,
+                defaultPoints = defaultPoints,
+                emoji = emoji,
+                isDailyQuest = defaultPoints >= 0 && isDailyQuest,
+                routineSlot = if (defaultPoints >= 0 && isDailyQuest) RoutineSlot.MORNING.name else RoutineSlot.ANYTIME.name
+            )
+        )
+    }
+
+    fun addStarterRoutineTemplates() {
+        val existingTitles = uiState.value.presets
+            .map { it.title.trim().lowercase(Locale.getDefault()) }
+            .toSet()
+        val missing = DefaultPresets.mcqRoutineTemplates.filter {
+            it.title.trim().lowercase(Locale.getDefault()) !in existingTitles
+        }
+        if (missing.isEmpty()) return
+        viewModelScope.launch {
+            missing.forEach { template ->
+                repository.addPreset(template)
+            }
+            triggerAutoCloudSync()
+        }
+    }
+
+    fun checkOffRoutine(
+        preset: BehaviorPreset,
+        points: Int = preset.defaultPoints,
+        optionNote: String = "Daily Routine",
+        targetDate: LocalDate = selectedHomeDateFlow.value
+    ) {
+        val timestamp = targetDate
+            .atTime(LocalTime.now())
+            .atZone(ZoneId.systemDefault())
+            .toInstant()
+            .toEpochMilli()
+        val cleanNote = optionNote.trim().ifEmpty { "Daily Routine" }
         addEntry(
             title = preset.title,
-            points = preset.defaultPoints,
-            notes = "Daily Quest"
+            points = points,
+            notes = cleanNote,
+            timestamp = timestamp
         )
+    }
+
+    fun checkOffDailyQuest(preset: BehaviorPreset) {
+        checkOffRoutine(preset = preset)
     }
 
     fun addRewardItem(profileId: Long, title: String, emoji: String, starCost: Int) {
@@ -807,13 +882,13 @@ class KudozViewModel(
 
     fun updatePreset(preset: BehaviorPreset) {
         val trimmed = preset.title.trim()
-        if (trimmed.isEmpty() || preset.defaultPoints == 0) return
+        if (trimmed.isEmpty()) return
         viewModelScope.launch {
             repository.updatePreset(
                 preset.copy(
                     title = trimmed,
                     defaultPoints = preset.defaultPoints.coerceIn(-1000, 1000),
-                    emoji = preset.emoji.ifBlank { if (preset.defaultPoints > 0) "⭐" else "⚡" }
+                    emoji = preset.emoji.ifBlank { if (preset.defaultPoints >= 0) "⭐" else "⚡" }
                 )
             )
             triggerAutoCloudSync()

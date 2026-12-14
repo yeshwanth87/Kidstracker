@@ -15,6 +15,7 @@ import com.kudoz.app.data.model.KidProfile
 import com.kudoz.app.data.model.MilestoneOverride
 import com.kudoz.app.data.model.RewardItem
 import com.kudoz.app.data.model.RewardRedemption
+import com.kudoz.app.data.model.RoutineSlot
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -115,7 +116,6 @@ class CloudSyncManager {
                 parentDoc = userDoc,
                 subcollectionName = "entries",
                 desiredDocs = backup.entries
-                    .filter { it.points != 0 }
                     .associate { e ->
                         e.id.toString() to mapOf(
                             "id" to e.id,
@@ -132,14 +132,15 @@ class CloudSyncManager {
                 parentDoc = userDoc,
                 subcollectionName = "presets",
                 desiredDocs = backup.presets
-                    .filter { it.defaultPoints != 0 }
                     .associate { pr ->
                         pr.id.toString() to mapOf(
                             "id" to pr.id,
                             "title" to pr.title.trim().take(120).ifEmpty { "Habit" },
                             "defaultPoints" to pr.defaultPoints.coerceIn(-1000, 1000),
                             "emoji" to pr.emoji.take(16).ifEmpty { "⭐" },
-                            "isDailyQuest" to pr.isDailyQuest
+                            "isDailyQuest" to pr.isDailyQuest,
+                            "routineSlot" to pr.routineSlotEnum.name,
+                            "tiersJson" to pr.tiersJson.take(2000)
                         )
                     }
             )
@@ -267,7 +268,9 @@ class CloudSyncManager {
                     title = title,
                     defaultPoints = defaultPoints,
                     emoji = doc.getString("emoji") ?: "⭐",
-                    isDailyQuest = doc.getBoolean("isDailyQuest") ?: false
+                    isDailyQuest = doc.getBoolean("isDailyQuest") ?: false,
+                    routineSlot = RoutineSlot.fromName(doc.getString("routineSlot")).name,
+                    tiersJson = doc.getString("tiersJson") ?: ""
                 )
             }
 

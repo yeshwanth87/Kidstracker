@@ -64,7 +64,7 @@ import com.kudoz.app.data.model.RewardItem
 import com.kudoz.app.data.model.RewardRedemption
 import com.kudoz.app.data.model.StreakSummary
 import com.kudoz.app.ui.components.BehaviorEntryCard
-import com.kudoz.app.ui.components.DailyQuestsCard
+import com.kudoz.app.ui.components.DailyRoutinesCard
 import com.kudoz.app.ui.components.EditMilestoneDialog
 import com.kudoz.app.ui.components.ExplorerAtlasDialog
 import com.kudoz.app.ui.components.ExplorerScrapbookDialog
@@ -76,6 +76,7 @@ import com.kudoz.app.ui.theme.KudozNavy
 import com.kudoz.app.ui.theme.UnwantedRed
 import com.kudoz.app.ui.viewmodel.EntryFilter
 import com.kudoz.app.ui.viewmodel.KudozUiState
+import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -92,6 +93,8 @@ fun HomeScreen(
     onSwitchRealm: (ExplorerRealm) -> Unit = {},
     onSaveOverride: (milestoneId: String, name: String, emoji: String, requiredStars: Int, fact: String, lesson: String) -> Unit = { _, _, _, _, _, _ -> },
     onResetOverride: (milestoneId: String) -> Unit = {},
+    onSelectHomeDate: (LocalDate) -> Unit = {},
+    onCheckOffRoutine: (preset: BehaviorPreset, points: Int, optionNote: String) -> Unit = { preset, _, _ -> },
     onCheckOffQuest: (BehaviorPreset) -> Unit = {},
     onManageQuests: () -> Unit = {},
     onAddRewardItem: () -> Unit = {},
@@ -149,6 +152,7 @@ fun HomeScreen(
                 HeroMonthlyScoreCard(
                     summary = summary,
                     streakSummary = uiState.streakSummary,
+                    availableStarWallet = uiState.availableStarWallet,
                     currentRedemption = uiState.currentMonthRedemption,
                     onRedeemReward = { onRedeemReward(summary) },
                     onOpenAtlas = { showAtlas = true },
@@ -181,14 +185,14 @@ fun HomeScreen(
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(54.dp)
+                            .height(50.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Star,
                             contentDescription = null,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(18.dp)
                         )
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(6.dp))
                         Text(
                             text = "Add Stars",
                             style = MaterialTheme.typography.titleMedium,
@@ -205,14 +209,14 @@ fun HomeScreen(
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(54.dp)
+                            .height(50.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Bolt,
                             contentDescription = null,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(18.dp)
                         )
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(6.dp))
                         Text(
                             text = "Log Zap",
                             style = MaterialTheme.typography.titleMedium,
@@ -222,20 +226,34 @@ fun HomeScreen(
                 }
             }
 
-            // 3b. Today's Quests Checklist
+            // 3b. Date-aware Daily Routines (with Morning/Day/Bedtime + MCQ options + Month Calendar)
             item {
-                DailyQuestsCard(
+                DailyRoutinesCard(
                     childName = selectedProfile.name,
-                    quests = uiState.dailyQuests,
-                    todayLoggedTitles = uiState.todayLoggedQuestTitles,
-                    onCheckOffQuest = onCheckOffQuest,
-                    onManageQuests = onManageQuests,
+                    selectedDate = uiState.selectedHomeDate,
+                    datesWithEntries = uiState.currentMonthDatesWithEntries,
+                    routines = uiState.dailyQuests,
+                    loggedEntriesByTitleForDate = uiState.selectedDateLoggedByTitle,
+                    isParentPinEnabled = uiState.isParentPinEnabled,
+                    isParentUnlocked = uiState.isParentUnlocked,
+                    onSelectDate = onSelectHomeDate,
+                    onCheckOffRoutine = onCheckOffRoutine,
+                    onEditLoggedEntry = onEditEntry,
+                    onManageRoutines = onManageQuests,
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
         }
 
-        // 4. Activity Section Header + Filters
+        val selectedDate = uiState.selectedHomeDate
+        val today = LocalDate.now()
+        val missionLogHeading = when (selectedDate) {
+            today -> "Today's Mission Log"
+            today.minusDays(1) -> "Yesterday's Mission Log"
+            else -> "${selectedDate.format(DateTimeFormatter.ofPattern("MMM d", Locale.getDefault()))} Mission Log"
+        }
+
+        // 4. Activity Section Header + Filters (scoped to selectedDate)
         item {
             Column(
                 modifier = Modifier
@@ -249,7 +267,7 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "This Month's Mission Log",
+                        text = missionLogHeading,
                         style = MaterialTheme.typography.titleLarge
                     )
                     Text(
@@ -295,17 +313,20 @@ fun HomeScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(28.dp),
+                            .padding(22.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text(text = "✨", fontSize = 36.sp)
+                        Text(text = "✨", fontSize = 30.sp)
+                        val emptyDateLabel = if (selectedDate == today) "today" else selectedDate.format(
+                            DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
+                        )
                         Text(
-                            text = "No mission entries yet",
+                            text = "No entries logged for $emptyDateLabel",
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
-                            text = "Tap Add Stars or Log Zap above to record ${selectedProfile?.name ?: "your child"}'s daily wins and notes.",
+                            text = "Check off a routine above or tap Add Stars / Log Zap to feed $emptyDateLabel's log.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -503,6 +524,7 @@ fun ProfileSwitcherRow(
 private fun HeroMonthlyScoreCard(
     summary: MonthlySummary,
     streakSummary: StreakSummary,
+    availableStarWallet: Int,
     currentRedemption: RewardRedemption?,
     onRedeemReward: () -> Unit,
     onOpenAtlas: () -> Unit,
@@ -518,7 +540,7 @@ private fun HeroMonthlyScoreCard(
         blue = (accent.blue * 0.72f).coerceIn(0f, 1f),
         alpha = 1f
     )
-    val monthLabel = summary.yearMonth.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault()))
+    val monthLabel = summary.yearMonth.format(DateTimeFormatter.ofPattern("MMM yyyy", Locale.getDefault()))
     val animatedProgress by animateFloatAsState(
         targetValue = summary.goalProgress,
         animationSpec = tween(durationMillis = 600),
@@ -527,17 +549,17 @@ private fun HeroMonthlyScoreCard(
 
     Card(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(22.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(Brush.linearGradient(colors = listOf(accent, darkAccent)))
-                .padding(20.dp)
+                .padding(14.dp)
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                // Top Row: Profile + Rank Chip
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Compact Top Row: Avatar, Name & Month + Streak & Rank
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -546,270 +568,266 @@ private fun HeroMonthlyScoreCard(
                     Row(
                         modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(46.dp)
+                                .size(38.dp)
                                 .clip(CircleShape)
                                 .background(Color.White.copy(alpha = 0.22f)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(text = summary.profile.avatarEmoji, fontSize = 24.sp)
+                            Text(text = summary.profile.avatarEmoji, fontSize = 20.sp)
                         }
                         Column {
                             Text(
                                 text = summary.profile.name,
-                                style = MaterialTheme.typography.titleLarge,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
                                 color = Color.White,
                                 maxLines = 1
                             )
                             Text(
                                 text = "$monthLabel • ${summary.activeAgeGroup.shortLabel}",
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = Color.White.copy(alpha = 0.85f),
                                 maxLines = 1
                             )
                         }
                     }
 
-                    // Rank Chip
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color.White.copy(alpha = 0.2f))
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                    ) {
-                        Text(
-                            text = "${summary.rank.emoji} ${summary.rank.title}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
-                    }
-                }
-
-                // Badges Row: Streak + Highest Unlocked Milestone (wraps cleanly on narrow screens)
-                if (streakSummary.currentStreakDays > 0 || summary.highestUnlockedMilestone != null) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (streakSummary.currentStreakDays > 0) {
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = Color(0xFFF97316).copy(alpha = 0.28f),
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0xFFF97316).copy(alpha = 0.34f),
                                 border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFDBA74))
                             ) {
                                 Text(
-                                    text = "🔥 ${streakSummary.currentStreakDays}d streak",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    text = "🔥 ${streakSummary.currentStreakDays}d",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                     color = Color.White,
                                     maxLines = 1,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                 )
                             }
                         }
 
-                        summary.highestUnlockedMilestone?.let { milestone ->
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = KudozAmber.copy(alpha = 0.32f),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, KudozAmber),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable { onOpenMilestone(milestone) }
-                            ) {
-                                Text(
-                                    text = "${milestone.emoji} ${milestone.name}",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                )
-                            }
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = Color.White.copy(alpha = 0.18f),
+                        Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable(onClick = onOpenScrapbook)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White.copy(alpha = 0.2f))
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             Text(
-                                text = "📚 Scrapbook ($totalYearlyUnlocked/88)",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                text = "${summary.rank.emoji} ${summary.rank.title}",
+                                style = MaterialTheme.typography.labelSmall,
                                 color = Color.White,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
                             )
                         }
                     }
                 }
 
-                // Big Cumulative Score + Progress
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                // Compact Score + Wallet + Goal Progress
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Bottom
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val scoreFormatted = if (summary.netScore >= 0) "+${summary.netScore}" else "${summary.netScore}"
-                        Text(
-                            text = "$scoreFormatted ⭐",
-                            style = MaterialTheme.typography.displaySmall,
-                            color = Color.White
-                        )
-                        Text(
-                            text = "Goal: ${summary.profile.monthlyGoal} ⭐",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color.White.copy(alpha = 0.9f)
-                        )
+                        Row(
+                            verticalAlignment = Alignment.Bottom,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            val scoreFormatted = if (summary.netScore >= 0) "+${summary.netScore}" else "${summary.netScore}"
+                            Text(
+                                text = "$scoreFormatted ⭐",
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White
+                            )
+                            Text(
+                                text = "/ ${summary.profile.monthlyGoal} Goal",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White.copy(alpha = 0.86f)
+                            )
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color.White.copy(alpha = 0.18f)
+                        ) {
+                            Text(
+                                text = "🎁 $availableStarWallet ⭐ Wallet",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = Color(0xFFFDE047),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
                     }
 
                     LinearProgressIndicator(
                         progress = { animatedProgress },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(10.dp)
-                            .clip(RoundedCornerShape(5.dp)),
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(4.dp)),
                         color = Color(0xFFFDE047),
                         trackColor = Color.White.copy(alpha = 0.25f),
                         strokeCap = StrokeCap.Round
                     )
 
-                    // Constellation Milestone Tracker Bar
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable(onClick = onOpenAtlas),
-                        color = Color.White.copy(alpha = 0.16f)
+                    // Compact Explorer Atlas + Scrapbook Bar
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(onClick = onOpenAtlas),
+                            color = Color.White.copy(alpha = 0.16f)
                         ) {
                             val nextMilestone = summary.nextMilestone
                             Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text(text = summary.activeRealm.emoji, fontSize = 14.sp)
-                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = if (nextMilestone != null) {
-                                        "Next: ${nextMilestone.emoji} ${nextMilestone.name} (${summary.starsToNextMilestone} ⭐ to go)"
+                                        "${summary.activeRealm.emoji} Next: ${nextMilestone.emoji} ${nextMilestone.name} (${summary.starsToNextMilestone}⭐)"
                                     } else {
-                                        "All ${summary.monthlyMilestones.size} ${summary.activeRealm.shortTitle} Milestones Discovered! 🎉"
+                                        "${summary.activeRealm.emoji} All ${summary.activeRealm.shortTitle} Milestones!"
                                     },
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = Color.White
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "88 Atlas",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = Color(0xFFFDE047)
                                 )
                             }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color.White.copy(alpha = 0.16f),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(onClick = onOpenScrapbook)
+                        ) {
                             Text(
-                                text = "${summary.activeRealm.emoji} 88 Atlas",
+                                text = "📚 $totalYearlyUnlocked/88",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = Color(0xFFFDE047)
+                                color = Color.White,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                             )
                         }
                     }
 
-                    if (summary.profile.rewardTitle.isNotBlank()) {
+                    if (summary.highestUnlockedMilestone != null || summary.profile.rewardTitle.isNotBlank()) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.EmojiEvents,
-                                    contentDescription = null,
-                                    tint = Color(0xFFFDE047),
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = when {
-                                        currentRedemption != null ->
-                                            "Claimed: ${summary.profile.rewardTitle} ✅"
-                                        summary.goalReached ->
-                                            "Unlocked: ${summary.profile.rewardTitle}!"
-                                        else ->
-                                            "${summary.pointsRemainingToGoal} ⭐ to unlock: ${summary.profile.rewardTitle}"
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = Color.White.copy(alpha = 0.95f)
-                                )
-                            }
-
-                            if (summary.goalReached && currentRedemption == null) {
+                            summary.highestUnlockedMilestone?.let { milestone ->
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
-                                    color = Color(0xFFFDE047),
+                                    color = KudozAmber.copy(alpha = 0.28f),
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(10.dp))
-                                        .clickable(onClick = onRedeemReward)
+                                        .clickable { onOpenMilestone(milestone) }
                                 ) {
                                     Text(
-                                        text = "🎁 Claim",
+                                        text = "${milestone.emoji} ${milestone.name}",
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = Color(0xFF1E1B4B),
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                     )
+                                }
+                            }
+
+                            if (summary.profile.rewardTitle.isNotBlank()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = when {
+                                            currentRedemption != null -> "✅ ${summary.profile.rewardTitle}"
+                                            summary.goalReached -> "🏆 ${summary.profile.rewardTitle}!"
+                                            else -> "🏆 ${summary.pointsRemainingToGoal}⭐ to ${summary.profile.rewardTitle}"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White.copy(alpha = 0.92f),
+                                        maxLines = 1
+                                    )
+                                    if (summary.goalReached && currentRedemption == null) {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = Color(0xFFFDE047),
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable(onClick = onRedeemReward)
+                                        ) {
+                                            Text(
+                                                text = "Claim",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                color = Color(0xFF1E1B4B),
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
 
-                // Stars vs Zaps Sub-Stats
+                // Compact Stars vs Zaps Summary Strip
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .background(Color.Black.copy(alpha = 0.16f))
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    StatMiniItem(label = "Stars (+)", value = "+${summary.totalGoodPoints} ⭐", count = "${summary.goodCount}x")
-                    StatMiniItem(label = "Zaps (-)", value = "${summary.totalUnwantedPoints} ⚡", count = "${summary.unwantedCount}x")
-                    StatMiniItem(
-                        label = "Star Rate",
-                        value = "${(summary.positivityRatio * 100).toInt()}%",
-                        count = "${summary.totalCount} total"
+                    Text(
+                        text = "+${summary.totalGoodPoints} ⭐ (${summary.goodCount})",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    Text(
+                        text = "${summary.totalUnwantedPoints} ⚡ (${summary.unwantedCount})",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White.copy(alpha = 0.9f)
+                    )
+                    Text(
+                        text = "${(summary.positivityRatio * 100).toInt()}% Rate",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFFFDE047)
                     )
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun StatMiniItem(label: String, value: String, count: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = Color.White.copy(alpha = 0.78f)
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.ExtraBold,
-            color = Color.White
-        )
-        Text(
-            text = count,
-            style = MaterialTheme.typography.labelMedium,
-            color = Color.White.copy(alpha = 0.75f)
-        )
     }
 }
 

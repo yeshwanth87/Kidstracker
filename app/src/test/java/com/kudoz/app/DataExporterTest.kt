@@ -5,10 +5,13 @@ import com.kudoz.app.data.model.AgeGroup
 import com.kudoz.app.data.model.BehaviorEntry
 import com.kudoz.app.data.model.BehaviorPreset
 import com.kudoz.app.data.model.ExplorerRealm
+import com.kudoz.app.data.model.HabitTier
+import com.kudoz.app.data.model.HabitTierSerializer
 import com.kudoz.app.data.model.KidProfile
 import com.kudoz.app.data.model.MilestoneOverride
 import com.kudoz.app.data.model.RewardItem
 import com.kudoz.app.data.model.RewardRedemption
+import com.kudoz.app.data.model.RoutineSlot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -59,10 +62,22 @@ class DataExporterTest {
             )
         )
         val entries = listOf(
-            BehaviorEntry(id = 5L, profileId = 1L, title = "Cleaned Room", points = 20, notes = "Spotless!")
+            BehaviorEntry(id = 5L, profileId = 1L, title = "Cleaned Room", points = 20, notes = "Spotless!"),
+            BehaviorEntry(id = 6L, profileId = 1L, title = "Wake Up Time", points = 0, notes = "8:00 AM+")
+        )
+        val encodedTiers = HabitTierSerializer.encode(
+            listOf(HabitTier("By 7:30 AM", 10), HabitTier("8:00 AM+", 0))
         )
         val presets = listOf(
-            BehaviorPreset(id = 2L, title = "Reading", defaultPoints = 10, emoji = "📖", isDailyQuest = true)
+            BehaviorPreset(
+                id = 2L,
+                title = "Reading",
+                defaultPoints = 10,
+                emoji = "📖",
+                isDailyQuest = true,
+                routineSlot = RoutineSlot.EVENING.name,
+                tiersJson = encodedTiers
+            )
         )
         val redemptions = listOf(
             RewardRedemption(
@@ -105,11 +120,14 @@ class DataExporterTest {
         assertEquals("Park Trip", parsed.profiles.first().rewardTitle)
         assertEquals(AgeGroup.AGES_5_7.name, parsed.profiles.first().ageGroup)
         assertEquals(ExplorerRealm.DINOSAURS.name, parsed.profiles.first().milestoneTheme)
-        assertEquals(1, parsed.entries.size)
+        assertEquals(2, parsed.entries.size)
         assertEquals("Spotless!", parsed.entries.first().notes)
+        assertEquals(0, parsed.entries[1].points)
         assertEquals(1, parsed.presets.size)
         assertEquals("Reading", parsed.presets.first().title)
         assertTrue(parsed.presets.first().isDailyQuest)
+        assertEquals(RoutineSlot.EVENING.name, parsed.presets.first().routineSlot)
+        assertEquals(2, parsed.presets.first().tiers.size)
         assertEquals(1, parsed.redemptions.size)
         assertEquals("2026-11", parsed.redemptions.first().yearMonth)
         assertEquals(135, parsed.redemptions.first().starsAchieved)
@@ -139,7 +157,15 @@ class DataExporterTest {
                 }
               ],
               "entries": [],
-              "presets": []
+              "presets": [
+                {
+                  "id": 1,
+                  "title": "Helped",
+                  "defaultPoints": 10,
+                  "emoji": "🤝",
+                  "isDailyQuest": false
+                }
+              ]
             }
         """.trimIndent()
 
@@ -148,5 +174,8 @@ class DataExporterTest {
         assertEquals(AgeGroup.AGES_8_10.name, parsed.profiles.first().ageGroup)
         assertEquals(ExplorerRealm.CONSTELLATIONS.name, parsed.profiles.first().milestoneTheme)
         assertTrue(parsed.milestoneOverrides.isEmpty())
+        assertEquals(1, parsed.presets.size)
+        assertEquals(RoutineSlot.ANYTIME.name, parsed.presets.first().routineSlot)
+        assertTrue(parsed.presets.first().tiers.isEmpty())
     }
 }

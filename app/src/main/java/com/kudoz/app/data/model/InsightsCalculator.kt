@@ -47,6 +47,44 @@ object InsightsCalculator {
             .toSet()
     }
 
+    fun computeEntriesForDate(
+        entries: List<BehaviorEntry>,
+        date: LocalDate,
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): List<BehaviorEntry> {
+        return entries
+            .filter { entry ->
+                Instant.ofEpochMilli(entry.timestamp).atZone(zoneId).toLocalDate() == date
+            }
+            .sortedByDescending { it.timestamp }
+    }
+
+    fun computeLoggedEntriesByTitleForDate(
+        entries: List<BehaviorEntry>,
+        date: LocalDate,
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): Map<String, BehaviorEntry> {
+        val result = mutableMapOf<String, BehaviorEntry>()
+        computeEntriesForDate(entries, date, zoneId).forEach { entry ->
+            val key = entry.title.trim().lowercase(Locale.getDefault())
+            if (key !in result) {
+                result[key] = entry
+            }
+        }
+        return result
+    }
+
+    fun computeDatesWithEntries(
+        entries: List<BehaviorEntry>,
+        month: YearMonth,
+        zoneId: ZoneId = ZoneId.systemDefault()
+    ): Set<LocalDate> {
+        return entries
+            .map { Instant.ofEpochMilli(it.timestamp).atZone(zoneId).toLocalDate() }
+            .filter { YearMonth.from(it) == month }
+            .toSet()
+    }
+
     fun computeWeeklyActivity(
         entries: List<BehaviorEntry>,
         endDate: LocalDate = LocalDate.now(),

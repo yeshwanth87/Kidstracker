@@ -77,6 +77,7 @@ fun AddEntrySheet(
     initialIsPositive: Boolean,
     presets: List<BehaviorPreset>,
     editingEntry: BehaviorEntry? = null,
+    initialDate: LocalDate = LocalDate.now(),
     onManagePresetsClick: (() -> Unit)? = null,
     onUpdatePresetPoints: ((BehaviorPreset, Int) -> Unit)? = null,
     onDismiss: () -> Unit,
@@ -99,18 +100,32 @@ fun AddEntrySheet(
         mutableStateOf(editingEntry?.notes ?: "")
     }
     var selectedTimestamp by remember {
-        mutableLongStateOf(editingEntry?.timestamp ?: System.currentTimeMillis())
+        mutableLongStateOf(
+            editingEntry?.timestamp ?: initialDate
+                .atTime(LocalTime.now())
+                .atZone(ZoneId.systemDefault())
+                .toInstant()
+                .toEpochMilli()
+        )
     }
     var selectedPresetId by remember { mutableStateOf<Long?>(null) }
+    var selectedMcqOptionLabel by remember { mutableStateOf<String?>(null) }
     var showDatePicker by remember { mutableStateOf(false) }
 
     val matchingPresets = remember(presets, isPositive) {
         presets.filter { it.isPositive == isPositive }
     }
-    val pointQuickValues = listOf(5, 10, 15, 20, 25)
+    val activeSelectedPreset = remember(presets, selectedPresetId, title) {
+        selectedPresetId?.let { id ->
+            presets.find { it.id == id && it.title.equals(title.trim(), ignoreCase = true) }
+        }
+    }
+    val pointQuickValues = remember(isPositive) {
+        if (isPositive) listOf(0, 5, 10, 15, 20) else listOf(5, 10, 15, 20, 25)
+    }
 
-    val parsedPoints = pointsText.toIntOrNull() ?: 0
-    val isValid = title.trim().isNotEmpty() && parsedPoints > 0
+    val parsedPoints = pointsText.toIntOrNull()
+    val isValid = title.trim().isNotEmpty() && parsedPoints != null && (if (isPositive) parsedPoints >= 0 else parsedPoints > 0)
 
     val accentColor = if (isPositive) GoodGreen else UnwantedRed
     val formattedDate = remember(selectedTimestamp) {
@@ -201,19 +216,68 @@ fun AddEntrySheet(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         matchingPresets.forEach { preset ->
+                            val tiers = preset.tiers
                             val ptsAbs = abs(preset.defaultPoints)
-                            val unit = if (preset.isPositive) "+$ptsAbs ⭐" else "-$ptsAbs ⚡"
+                            val unit = if (tiers.isNotEmpty()) {
+                                "MCQ"
+                            } else if (preset.isPositive) {
+                                "+$ptsAbs ⭐"
+                            } else {
+                                "-$ptsAbs ⚡"
+                            }
                             SuggestionChip(
                                 onClick = {
                                     title = preset.title
-                                    pointsText = ptsAbs.toString()
                                     selectedPresetId = preset.id
+                                    if (tiers.isNotEmpty()) {
+                                        val firstTier = tiers.first()
+                                        isPositive = firstTier.points >= 0
+                                        pointsText = abs(firstTier.points).toString()
+                                        selectedMcqOptionLabel = firstTier.label
+                                        notes = firstTier.label
+                                    } else {
+                                        pointsText = ptsAbs.toString()
+                                        selectedMcqOptionLabel = null
+                                    }
                                 },
                                 label = {
                                     Text("${preset.emoji} ${preset.title} ($unit)")
                                 },
                                 shape = RoundedCornerShape(12.dp)
                             )
+                        }
+                    }
+
+                    if (activeSelectedPreset?.hasMcqTiers == true) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Choose outcome option:",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            activeSelectedPreset.tiers.forEach { tier ->
+                                val tierSelected = selectedMcqOptionLabel == tier.label
+                                val tierPtsLabel = when {
+                                    tier.points > 0 -> "+${tier.points} ⭐"
+                                    tier.points == 0 -> "0 ⭐"
+                                    else -> "${tier.points} ⚡"
+                                }
+                                FilterChip(
+                                    selected = tierSelected,
+                                    onClick = {
+                                        selectedMcqOptionLabel = tier.label
+                                        isPositive = tier.points >= 0
+                                        pointsText = abs(tier.points).toString()
+                                        notes = tier.label
+                                    },
+                                    label = { Text("${tier.label} ($tierPtsLabel)") },
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -281,11 +345,10 @@ fun AddEntrySheet(
                     shape = RoundedCornerShape(14.dp)
                 )
 
-                val activePreset = selectedPresetId?.let { id ->
-                    matchingPresets.find { it.id == id && it.title.equals(title.trim(), ignoreCase = true) }
-                }
-                val newSignedPoints = if (isPositive) parsedPoints else -parsedPoints
-                if (activePreset != null && parsedPoints > 0 && activePreset.defaultPoints != newSignedPoints && onUpdatePresetPoints != null) {
+                val activePreset = activeSelectedPreset?.takeUnless { it.hasMcqTiers }
+                val currentPointsInt = parsedPoints ?: 0
+                val newSignedPoints = if (isPositive) currentPointsInt else -currentPointsInt
+                if (activePreset != null && currentPointsInt > 0 && activePreset.defaultPoints != newSignedPoints && onUpdatePresetPoints != null) {
                     val unitLabel = if (isPositive) "+$parsedPoints ⭐" else "-$parsedPoints ⚡"
                     TextButton(
                         onClick = { onUpdatePresetPoints(activePreset, newSignedPoints) }
@@ -341,8 +404,10 @@ fun AddEntrySheet(
             // Action Buttons
             Button(
                 onClick = {
+                    val safePoints = parsedPoints
                     if (isValid) {
-                        val signedPoints = if (isPositive) parsedPoints else -parsedPoints
+                        val validPts = safePoints ?: return@Button
+                        val signedPoints = if (isPositive) validPts else -validPts
                         onSave(title.trim(), signedPoints, notes.trim(), selectedTimestamp)
                     }
                 },
@@ -356,9 +421,15 @@ fun AddEntrySheet(
                     .height(54.dp),
                 shape = RoundedCornerShape(16.dp)
             ) {
-                val unit = if (isPositive) "+$parsedPoints ⭐" else "-$parsedPoints ⚡"
+                val displayPts = parsedPoints ?: 0
+                val unit = when {
+                    isPositive && displayPts == 0 -> "0 ⭐ Check-in"
+                    isPositive -> "+$displayPts ⭐"
+                    else -> "-$displayPts ⚡"
+                }
                 Text(
                     text = if (editingEntry != null) "Update Entry ($unit)"
+                    else if (isPositive && displayPts == 0) "Log $unit"
                     else if (isPositive) "Award $unit" else "Log Zap ($unit)",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold

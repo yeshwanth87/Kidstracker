@@ -12,6 +12,7 @@ import com.kudoz.app.data.model.KidProfile
 import com.kudoz.app.data.model.MilestoneOverride
 import com.kudoz.app.data.model.RewardItem
 import com.kudoz.app.data.model.RewardRedemption
+import com.kudoz.app.data.model.RoutineSlot
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -69,7 +70,7 @@ object DataExporter {
         rewardItems: List<RewardItem> = emptyList()
     ): String {
         val root = JSONObject()
-        root.put("schemaVersion", 4)
+        root.put("schemaVersion", 5)
         root.put("exportedAt", System.currentTimeMillis())
 
         val profilesArray = JSONArray()
@@ -114,6 +115,8 @@ object DataExporter {
                     put("defaultPoints", pr.defaultPoints)
                     put("emoji", pr.emoji)
                     put("isDailyQuest", pr.isDailyQuest)
+                    put("routineSlot", pr.routineSlotEnum.name)
+                    put("tiersJson", pr.tiersJson)
                 }
             )
         }
@@ -219,7 +222,9 @@ object DataExporter {
                     title = obj.getString("title"),
                     defaultPoints = obj.getInt("defaultPoints"),
                     emoji = obj.optString("emoji", "⭐"),
-                    isDailyQuest = obj.optBoolean("isDailyQuest", false)
+                    isDailyQuest = obj.optBoolean("isDailyQuest", false),
+                    routineSlot = RoutineSlot.fromName(obj.optString("routineSlot", "")).name,
+                    tiersJson = obj.optString("tiersJson", "")
                 )
             )
         }
