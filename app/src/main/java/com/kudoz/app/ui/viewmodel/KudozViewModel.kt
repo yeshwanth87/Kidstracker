@@ -266,7 +266,7 @@ class KudozViewModel(
         val scrapbookGroups = selected?.let {
             InsightsCalculator.computeYearlyScrapbook(it, allEntries, overridesMap)
         }.orEmpty()
-        val effectiveOnboardingDone = onboardingDone || profiles.isNotEmpty()
+        val effectiveOnboardingDone = onboardingDone
 
         KudozUiState(
             profiles = profiles,

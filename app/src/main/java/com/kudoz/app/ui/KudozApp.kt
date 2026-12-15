@@ -20,10 +20,12 @@ import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -60,6 +62,7 @@ import com.kudoz.app.data.model.RewardItem
 import com.kudoz.app.notifications.ReminderScheduler
 import com.kudoz.app.notifications.SoundEffects
 import com.kudoz.app.ui.components.AddEntrySheet
+import com.kudoz.app.ui.components.AppDemoVideoDialog
 import com.kudoz.app.ui.components.ConfirmDeleteDialog
 import com.kudoz.app.ui.components.LinkEmailAccountDialog
 import com.kudoz.app.ui.components.MilestoneUnlockedDialog
@@ -127,6 +130,7 @@ fun KudozApp(
     var authInfo by remember { mutableStateOf<String?>(null) }
     var showDeleteAccountConfirm by remember { mutableStateOf(false) }
     var showPrivacyDialog by remember { mutableStateOf(false) }
+    var showDemoVideo by remember { mutableStateOf(false) }
 
     val haptic = LocalHapticFeedback.current
     val appVersionLabel = remember(context) {
@@ -231,6 +235,13 @@ fun KudozApp(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { showDemoVideo = true }) {
+                        Icon(
+                            imageVector = Icons.Default.PlayCircleOutline,
+                            contentDescription = "Watch App Demo",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     if (uiState.isParentPinEnabled) {
                         val unlocked = uiState.isParentUnlocked
                         Surface(
@@ -658,6 +669,7 @@ fun KudozApp(
                             SoundEffects.playCelebrationChime(true)
                         }
                     },
+                    onWatchDemoClick = { showDemoVideo = true },
                     onPrivacyPolicyClick = { showPrivacyDialog = true },
                     appVersionLabel = appVersionLabel,
                     modifier = Modifier.padding(innerPadding)
@@ -985,17 +997,27 @@ fun KudozApp(
         )
     }
 
-    // First-Time Onboarding Carousel
-    if (!uiState.isLoading && !uiState.hasCompletedOnboarding && uiState.profiles.isEmpty()) {
+    // First-Time Interactive Demo Video Walkthrough
+    if (!uiState.isLoading && !uiState.hasCompletedOnboarding) {
         OnboardingCarouselDialog(
             onCreateFirstProfile = {
                 viewModel.completeOnboarding()
-                editingProfile = null
-                showProfileDialog = true
+                requireParentAccess {
+                    editingProfile = null
+                    showProfileDialog = true
+                }
             },
             onSkip = {
                 viewModel.completeOnboarding()
             }
+        )
+    }
+
+    if (showDemoVideo) {
+        AppDemoVideoDialog(
+            isFirstTime = false,
+            onStartUsing = { showDemoVideo = false },
+            onDismiss = { showDemoVideo = false }
         )
     }
 

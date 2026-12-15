@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Tune
@@ -83,6 +84,7 @@ fun ProfilesScreen(
     onThemeModeChange: (ThemeMode) -> Unit = {},
     onToggleReminder: (Boolean) -> Unit = {},
     onToggleSound: (Boolean) -> Unit = {},
+    onWatchDemoClick: () -> Unit = {},
     onPrivacyPolicyClick: () -> Unit = {},
     appVersionLabel: String = "1.2.0",
     modifier: Modifier = Modifier
@@ -674,6 +676,55 @@ fun ProfilesScreen(
                             checked = uiState.isSoundEnabled,
                             onCheckedChange = onToggleSound
                         )
+                    }
+                }
+            }
+        }
+
+        // Interactive Feature Demo Video Card
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PlayCircleOutline,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "App Feature Walkthrough (0:25)",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                            Text(
+                                text = "Watch a quick animated tour of Realms, Daily Routines, MCQ choices, Calendar & Rewards.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = onWatchDemoClick,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.PlayCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Watch App Demo Video")
                     }
                 }
             }

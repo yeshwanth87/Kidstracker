@@ -6,6 +6,7 @@ import com.kudoz.app.data.model.HabitTierSerializer
 import com.kudoz.app.data.model.InsightsCalculator
 import com.kudoz.app.data.model.RoutineSlot
 import com.kudoz.app.data.model.StreakCalculator
+import com.kudoz.app.ui.components.DemoVideoTimeline
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -98,5 +99,16 @@ class V15FeaturesTest {
         val streak = StreakCalculator.calculate(entries, referenceDate = today, zoneId = zone)
         assertEquals(0, streak.currentStreakDays)
         assertEquals(0, streak.totalStarDays)
+    }
+
+    @Test
+    fun demoVideoTimelineMapsElapsedMsToAllFiveFeatureScenes() {
+        assertEquals(5, DemoVideoTimeline.scenes.size)
+        assertEquals(0, DemoVideoTimeline.sceneIndexForElapsed(0))
+        assertEquals(1, DemoVideoTimeline.sceneIndexForElapsed(5_000))
+        assertEquals(2, DemoVideoTimeline.sceneIndexForElapsed(11_200))
+        assertEquals(4, DemoVideoTimeline.sceneIndexForElapsed(DemoVideoTimeline.totalDurationMs))
+        assertEquals("0:07", DemoVideoTimeline.formatTimestamp(7_400))
+        assertEquals("0:25", DemoVideoTimeline.formatTimestamp(DemoVideoTimeline.totalDurationMs))
     }
 }
