@@ -87,6 +87,9 @@ interface KudozDao {
         endMillis: Long
     ): List<BehaviorEntry>
 
+    @Query("SELECT * FROM behavior_entries WHERE profileId = :profileId ORDER BY timestamp DESC")
+    suspend fun getAllEntriesForProfileOnce(profileId: Long): List<BehaviorEntry>
+
     @Query("SELECT * FROM behavior_entries ORDER BY timestamp DESC")
     suspend fun getAllEntriesOnce(): List<BehaviorEntry>
 
@@ -152,6 +155,9 @@ interface KudozDao {
     // --- Milestone Overrides ---
     @Query("SELECT * FROM milestone_overrides WHERE profileId = :profileId ORDER BY id ASC")
     fun getOverridesForProfile(profileId: Long): Flow<List<MilestoneOverride>>
+
+    @Query("SELECT * FROM milestone_overrides WHERE profileId = :profileId ORDER BY id ASC")
+    suspend fun getOverridesForProfileOnce(profileId: Long): List<MilestoneOverride>
 
     @Query("SELECT * FROM milestone_overrides ORDER BY id ASC")
     suspend fun getAllOverridesOnce(): List<MilestoneOverride>

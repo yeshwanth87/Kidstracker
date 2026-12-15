@@ -16,7 +16,6 @@ import com.kudoz.app.data.model.MonthlySummary
 import com.kudoz.app.data.model.StreakCalculator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.YearMonth
 import java.time.ZoneId
@@ -104,8 +103,8 @@ class KudozWidgetProvider : AppWidgetProvider() {
                 val end = now.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
 
                 val monthEntries = dao.getEntriesForProfileInRangeOnce(profile.id, start, end)
-                val allEntries = dao.getAllEntriesOnce().filter { it.profileId == profile.id }
-                val overrides = dao.getOverridesForProfile(profile.id).first().associateBy { it.milestoneId }
+                val allEntries = dao.getAllEntriesForProfileOnce(profile.id)
+                val overrides = dao.getOverridesForProfileOnce(profile.id).associateBy { it.milestoneId }
 
                 val summary = MonthlySummary(
                     yearMonth = now,
