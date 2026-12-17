@@ -87,7 +87,7 @@ data class KudozUiState(
     val isLoading: Boolean = true
 ) {
     val dailyQuests: List<BehaviorPreset>
-        get() = presets.filter { it.isPositive && it.isDailyQuest }
+        get() = presets.filter { it.isDailyQuest }
 
     val totalYearlyUnlocked: Int
         get() = yearlyScrapbookGroups.sumOf { it.unlockedMilestones.size }

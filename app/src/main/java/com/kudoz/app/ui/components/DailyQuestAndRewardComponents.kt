@@ -337,15 +337,18 @@ fun DailyRoutinesCard(
                             }
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
-                                color = if (existingEntry.points > 0) {
-                                    GoodGreenSurface
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                color = when {
+                                    existingEntry.points > 0 -> GoodGreenSurface
+                                    existingEntry.points < 0 -> UnwantedRedSurface
+                                    else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
                                 },
                                 border = BorderStroke(
                                     1.dp,
-                                    if (existingEntry.points > 0) GoodGreen.copy(alpha = 0.45f)
-                                    else MaterialTheme.colorScheme.outlineVariant
+                                    when {
+                                        existingEntry.points > 0 -> GoodGreen.copy(alpha = 0.45f)
+                                        existingEntry.points < 0 -> UnwantedRed.copy(alpha = 0.45f)
+                                        else -> MaterialTheme.colorScheme.outlineVariant
+                                    }
                                 )
                             ) {
                                 Row(

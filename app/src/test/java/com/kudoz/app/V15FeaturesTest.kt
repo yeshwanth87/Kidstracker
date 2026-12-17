@@ -1,12 +1,14 @@
 package com.kudoz.app
 
 import com.kudoz.app.data.model.BehaviorEntry
+import com.kudoz.app.data.model.BehaviorPreset
 import com.kudoz.app.data.model.HabitTier
 import com.kudoz.app.data.model.HabitTierSerializer
 import com.kudoz.app.data.model.InsightsCalculator
 import com.kudoz.app.data.model.RoutineSlot
 import com.kudoz.app.data.model.StreakCalculator
 import com.kudoz.app.ui.components.DemoVideoTimeline
+import com.kudoz.app.ui.viewmodel.KudozUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -110,5 +112,39 @@ class V15FeaturesTest {
         assertEquals(4, DemoVideoTimeline.sceneIndexForElapsed(DemoVideoTimeline.totalDurationMs))
         assertEquals("0:07", DemoVideoTimeline.formatTimestamp(7_400))
         assertEquals("0:25", DemoVideoTimeline.formatTimestamp(DemoVideoTimeline.totalDurationMs))
+    }
+
+    @Test
+    fun dailyRoutinesIncludeBothStarAndZapRoutinePresets() {
+        val state = KudozUiState(
+            presets = listOf(
+                BehaviorPreset(
+                    id = 1L,
+                    title = "Morning Brush",
+                    defaultPoints = 5,
+                    emoji = "🪥",
+                    isDailyQuest = true,
+                    routineSlot = RoutineSlot.MORNING.name
+                ),
+                BehaviorPreset(
+                    id = 2L,
+                    title = "Excess Screen Time",
+                    defaultPoints = -10,
+                    emoji = "⚡",
+                    isDailyQuest = true,
+                    routineSlot = RoutineSlot.EVENING.name
+                ),
+                BehaviorPreset(
+                    id = 3L,
+                    title = "One-Time Zap",
+                    defaultPoints = -5,
+                    emoji = "⚡",
+                    isDailyQuest = false
+                )
+            )
+        )
+
+        assertEquals(2, state.dailyQuests.size)
+        assertEquals(listOf("Morning Brush", "Excess Screen Time"), state.dailyQuests.map { it.title })
     }
 }
