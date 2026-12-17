@@ -27,8 +27,8 @@ android {
         applicationId = "app.kudoz.kidstracker"
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
-        versionName = "1.5.3"
+        versionCode = 10
+        versionName = "1.5.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

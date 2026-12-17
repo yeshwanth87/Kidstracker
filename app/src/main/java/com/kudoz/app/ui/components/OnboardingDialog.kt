@@ -108,8 +108,8 @@ internal object DemoVideoTimeline {
         DemoVideoScene(
             index = 3,
             shortTab = "4. Builder & PIN",
-            title = "Routine vs. One-Time + Parent PIN Lock",
-            caption = "Choose Recurring Routine or One-Time Task when creating categories. Parent PIN secures every day's entries & edits."
+            title = "Routine / One-Time (Star or Zap) + PIN",
+            caption = "Create Recurring Routines or One-Time tasks as ⭐ Star (+) or ⚡ Zap (-). Parent PIN secures every day's entries & edits."
         ),
         DemoVideoScene(
             index = 4,
@@ -651,11 +651,11 @@ private fun DemoSceneCalendar(sceneMs: Int) {
 
 @Composable
 private fun DemoSceneBuilderAndPin(sceneMs: Int) {
-    val isRoutineSelected = sceneMs < 2500
-    val pinUnlocked = sceneMs >= 2500
+    val isZapSelected = sceneMs >= 1600
+    val pinUnlocked = sceneMs >= 3200
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -663,55 +663,92 @@ private fun DemoSceneBuilderAndPin(sceneMs: Int) {
         ) {
             Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = if (isRoutineSelected) KudozPurple else Color.White.copy(alpha = 0.1f),
+                color = KudozPurple,
                 modifier = Modifier.weight(1f)
             ) {
                 Text(
-                    text = "🔄 Routine / Recurring",
+                    text = "🔄 Routine",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = Color.White,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(vertical = 8.dp)
+                    modifier = Modifier.padding(vertical = 6.dp)
                 )
             }
             Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = if (!isRoutineSelected) GoodGreen.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.1f),
+                color = Color.White.copy(alpha = 0.1f),
                 modifier = Modifier.weight(1f)
             ) {
                 Text(
-                    text = "1️⃣ One-Time Task",
+                    text = "1️⃣ One-Time",
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = Color.White,
+                    color = Color.White.copy(alpha = 0.8f),
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(vertical = 8.dp)
+                    modifier = Modifier.padding(vertical = 6.dp)
                 )
             }
         }
 
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = if (!isZapSelected) GoodGreen.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.1f),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(
+                    text = "⭐ Star (+)",
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                    color = Color.White,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(vertical = 6.dp)
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = if (isZapSelected) UnwantedRed.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.1f),
+                modifier = Modifier.weight(1f)
+            ) {
+                Row(
+                    modifier = Modifier.padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "⚡ Zap (-)",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White
+                    )
+                    if (isZapSelected && !pinUnlocked) SimulatedTapDot(modifier = Modifier.padding(start = 3.dp))
+                }
+            }
+        }
+
         Surface(
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(10.dp),
             color = if (pinUnlocked) GoodGreen.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.1f),
             border = BorderStroke(1.dp, if (pinUnlocked) GoodGreen else KudozAmber.copy(alpha = 0.5f)),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
                         imageVector = if (pinUnlocked) Icons.Default.LockOpen else Icons.Default.Lock,
                         contentDescription = null,
                         tint = if (pinUnlocked) GoodGreen else KudozAmber,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = if (pinUnlocked) "Parent Verified • Entry Saved" else "Parent PIN Required (4-Digit)",
+                        text = if (pinUnlocked) "Parent Verified • Saved" else "Parent PIN Required",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         color = Color.White
                     )
