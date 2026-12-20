@@ -27,8 +27,8 @@ android {
         applicationId = "app.kudoz.kidstracker"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10
-        versionName = "1.5.4"
+        versionCode = 11
+        versionName = "1.5.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -86,6 +86,12 @@ android {
 }
 
 dependencies {
+    constraints {
+        implementation(libs.androidx.fragment) {
+            because("Upgrade transitive androidx.fragment:fragment from 1.1.0 to satisfy Play Console SDK policy")
+        }
+    }
+
     val composeBom = platform(libs.androidx.compose.bom)
 
     implementation(libs.androidx.core.ktx)

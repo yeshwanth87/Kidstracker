@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -145,6 +146,7 @@ fun MilestoneUnlockedDialog(
     ) {
         Surface(
             modifier = Modifier
+                .safeDrawingPadding()
                 .fillMaxWidth(0.92f)
                 .clip(RoundedCornerShape(28.dp)),
             color = MaterialTheme.colorScheme.surface,
@@ -443,6 +445,7 @@ fun ExplorerAtlasDialog(
     ) {
         Surface(
             modifier = Modifier
+                .safeDrawingPadding()
                 .fillMaxWidth(0.96f)
                 .fillMaxHeight(0.92f)
                 .clip(RoundedCornerShape(24.dp)),
